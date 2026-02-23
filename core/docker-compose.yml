@@ -60,10 +60,12 @@ services:
   radar_panel:
     build:
       context: ../services/jooya_radar_ui/
+      args:
+        VITE_BASE_URL: ""
     container_name: jooya_radar_panel
     restart: unless-stopped
     environment:
-      VITE_BASE_URL: http://radar:8000
+      VITE_BASE_URL: ""
     ports:
       - "8002:4173"
     networks:
