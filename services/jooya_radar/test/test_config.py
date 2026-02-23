@@ -51,3 +51,11 @@ def test_cors_allow_origins_dev_default(monkeypatch):
     settings = Settings()
 
     assert settings.resolved_cors_allow_origins == ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def test_robots_fetch_failure_policy_config(monkeypatch):
+    monkeypatch.setenv("ROBOTS_FETCH_FAILURE_POLICY", "strict")
+
+    settings = Settings()
+
+    assert settings.robots_fetch_failure_policy == "strict"

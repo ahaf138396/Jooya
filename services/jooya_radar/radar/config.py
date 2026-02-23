@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     radar_worker_concurrency_hint: int = Field(default=1, alias="RADAR_WORKER_CONCURRENCY_HINT")
     radar_robots_refresh_interval_seconds: int = Field(default=3600, alias="RADAR_ROBOTS_REFRESH_INTERVAL_SECONDS")
     radar_stats_refresh_interval_seconds: int = Field(default=900, alias="RADAR_STATS_REFRESH_INTERVAL_SECONDS")
+    robots_fetch_failure_policy: str = Field(default="permissive", alias="ROBOTS_FETCH_FAILURE_POLICY")
 
     joya_bot_user_agent: str = Field(default="JooyaBot/1.0", alias="JOYA_BOT_USER_AGENT")
     env: str = Field(default="dev", alias="ENV")
