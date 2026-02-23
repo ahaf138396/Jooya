@@ -1,0 +1,45 @@
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+
+from crawler.storage.postgres import postgres_init
+
+
+def test_init_postgres_uses_postgres_components_when_url_missing(monkeypatch):
+    monkeypatch.setattr(postgres_init, "load_environment", lambda: None)
+    monkeypatch.delenv("RADAR_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("POSTGRES_USER", "crawler")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "secret")
+    monkeypatch.setenv("POSTGRES_HOST", "db")
+    monkeypatch.setenv("POSTGRES_PORT", "5433")
+    monkeypatch.setenv("POSTGRES_DB", "crawler_db")
+
+    init_mock = AsyncMock()
+    generate_mock = AsyncMock()
+    monkeypatch.setattr(postgres_init.Tortoise, "init", init_mock)
+    monkeypatch.setattr(postgres_init.Tortoise, "generate_schemas", generate_mock)
+
+    asyncio.run(postgres_init.init_postgres())
+
+    init_mock.assert_awaited_once()
+    kwargs = init_mock.await_args.kwargs
+    assert kwargs["db_url"] == "asyncpg://crawler:secret@db:5433/crawler_db"
+
+
+def test_init_postgres_raises_when_no_database_config(monkeypatch):
+    monkeypatch.setattr(postgres_init, "load_environment", lambda: None)
+    for key in [
+        "RADAR_DATABASE_URL",
+        "DATABASE_URL",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DB",
+    ]:
+        monkeypatch.delenv(key, raising=False)
+
+    with pytest.raises(RuntimeError, match="Database configuration is missing"):
+        asyncio.run(postgres_init.init_postgres())

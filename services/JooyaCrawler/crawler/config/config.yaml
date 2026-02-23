@@ -1,0 +1,20 @@
+crawler:
+  # Limits are disabled by default; set numeric values to enable them.
+  max_depth: null
+  max_pages: null
+  queue_pool_min_size: 1
+  queue_pool_max_size: 10
+  user_agent: "JooyaBot/1.0"
+  use_ml_block_ranker: false
+  ml_threshold: 0.55
+  ml_model_path: null
+  inference_backend: "auto"
+  device_preference: "auto"
+  enable_cuda: true
+  ensemble_heuristic_weight: 0.45
+  ensemble_ml_weight: 0.55
+  inference_mode: "cpu"
+  inference_max_concurrency: 1
+  cuda_visible_devices: null
+  language_purity_min_confidence: 0.35
+  language_policy_mode: "downgrade"

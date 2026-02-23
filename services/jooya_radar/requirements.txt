@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+SQLAlchemy
+asyncpg
+python-dotenv
+pydantic
+httpx
+pydantic-settings
+psycopg2-binary

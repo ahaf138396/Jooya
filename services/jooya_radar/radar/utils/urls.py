@@ -1,0 +1,14 @@
+"""URL helper utilities."""
+from __future__ import annotations
+
+from urllib.parse import urljoin, urlsplit, urlunsplit
+
+
+def normalize_url(url: str, base: str | None = None) -> str:
+    parts = urlsplit(urljoin(base, url) if base else url)
+    normalized = parts._replace(fragment="")
+    return urlunsplit(normalized)
+
+
+def get_host(url: str) -> str:
+    return urlsplit(url).hostname or ""

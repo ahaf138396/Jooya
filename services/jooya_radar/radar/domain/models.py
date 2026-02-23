@@ -1,0 +1,139 @@
+"""ORM models and enums for Radar."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Dict, Optional
+
+from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from radar.infra.db import Base
+
+
+class SourceKind(str, Enum):
+    WEBSITE = "WEBSITE"
+    RSS = "RSS"
+    API = "API"
+
+
+class FrontierStatus(str, Enum):
+    PENDING = "PENDING"
+    SCHEDULED = "SCHEDULED"
+    IN_PROGRESS = "IN_PROGRESS"
+    DONE = "DONE"
+    FAILED = "FAILED"
+    SKIPPED_ROBOTS = "SKIPPED_ROBOTS"
+
+
+class TaskKind(str, Enum):
+    PAGE = "PAGE"
+    SITEMAP_INDEX = "SITEMAP_INDEX"
+    SITEMAP_URLSET = "SITEMAP_URLSET"
+
+
+class ErrorCategory(str, Enum):
+    NETWORK = "NETWORK"
+    ROBOTS = "ROBOTS"
+    TIMEOUT = "TIMEOUT"
+    HTTP_ERROR = "HTTP_ERROR"
+    DNS = "DNS"
+    INVALID_MIME = "INVALID_MIME"
+    UNEXPECTED = "UNEXPECTED"
+
+
+class Source(Base):
+    __tablename__ = "sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[SourceKind] = mapped_column(SAEnum(SourceKind), nullable=False)
+    seed_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    sitemap_url: Mapped[Optional[str]] = mapped_column(String(2048))
+    language: Mapped[Optional[str]] = mapped_column(String(10))
+    category: Mapped[Optional[str]] = mapped_column(String(50))
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    crawl_policy: Mapped[Dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+    stats: Mapped["SourceStats"] = relationship("SourceStats", back_populates="source", uselist=False)
+    frontier_entries: Mapped[list["UrlFrontier"]] = relationship("UrlFrontier", back_populates="source")
+
+
+class UrlFrontier(Base):
+    __tablename__ = "urls_frontier"
+    __table_args__ = (
+        UniqueConstraint("url", "source_id", "task_kind", name="uq_frontier_url_source"),
+        Index("idx_frontier_source_status", "source_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), nullable=False)
+    task_kind: Mapped[TaskKind] = mapped_column(SAEnum(TaskKind), default=TaskKind.PAGE, nullable=False)
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[FrontierStatus] = mapped_column(SAEnum(FrontierStatus), default=FrontierStatus.PENDING)
+    scheduled_for: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_scheduled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_http_status: Mapped[Optional[int]] = mapped_column(Integer)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String(50))
+    error_category: Mapped[Optional[ErrorCategory]] = mapped_column(
+        SAEnum(ErrorCategory, name="errorcategory")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+    source: Mapped[Source] = relationship("Source", back_populates="frontier_entries")
+
+
+class RobotsCache(Base):
+    __tablename__ = "robots_cache"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    robots_txt: Mapped[Optional[str]] = mapped_column(Text)
+    fetched_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    crawl_delay: Mapped[Optional[int]] = mapped_column(Integer)
+    is_valid: Mapped[bool] = mapped_column(Boolean, default=True)
+    parse_error: Mapped[Optional[str]] = mapped_column(Text)
+
+
+class SourceStats(Base):
+    __tablename__ = "source_stats"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), unique=True)
+    total_discovered_urls: Mapped[int] = mapped_column(Integer, default=0)
+    total_scheduled_urls: Mapped[int] = mapped_column(Integer, default=0)
+    total_failed_urls: Mapped[int] = mapped_column(Integer, default=0)
+    success_rate: Mapped[Optional[float]] = mapped_column()
+    last_success_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_failure_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+    source: Mapped[Source] = relationship("Source", back_populates="stats")
+
+
+__all__ = [
+    "Source",
+    "UrlFrontier",
+    "RobotsCache",
+    "SourceStats",
+    "SourceKind",
+    "FrontierStatus",
+    "TaskKind",
+    "ErrorCategory",
+    "insert",
+]

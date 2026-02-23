@@ -1,0 +1,230 @@
+services:
+  # -----------------------------
+  # PostgreSQL (Main Database)
+  # -----------------------------
+  postgres:
+    image: postgres:16
+    container_name: jooya_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend_net
+    ports:
+      - "5433:5432"
+
+
+  # -----------------------------
+  # MongoDB (Crawler Storage)
+  # -----------------------------
+  mongo:
+    image: mongo
+    container_name: jooya_mongo
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27018:27017"
+    networks:
+      - backend_net
+
+  # -----------------------------
+  # Radar
+  # -----------------------------
+  radar:
+    build:
+      context: /home/amirho/PycharmProjects/jooya_radar/
+    container_name: jooya_radar
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      POSTGRES_URL: ${RADAR_DATABASE_URL}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      RADAR_HOST: ${RADAR_HOST}
+      RADAR_PORT: ${RADAR_PORT}
+      LOG_LEVEL: INFO
+    networks:
+      - backend_net
+      - radar_net
+
+  # -----------------------------
+  # Radar UI
+  # -----------------------------
+  radar_panel:
+    build:
+      context: /home/amirho/PycharmProjects/jooya_radar_ui/
+    container_name: jooya_radar_panel
+    restart: unless-stopped
+    environment:
+      VITE_BASE_URL: http://radar:8000
+    ports:
+      - "8002:4173"
+    networks:
+      - radar_net
+
+  # -----------------------------
+  # OpenSearch (Search Engine)
+  # -----------------------------
+  opensearch:
+    image: opensearchproject/opensearch:2.15.0
+    container_name: jooya_opensearch
+    env_file:
+      - .env
+    environment:
+      discovery.type: single-node
+      bootstrap.memory_lock: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms4g -Xmx4g"
+      plugins.security.disabled: "true"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - /opt/jooya/data/opensearch:/usr/share/opensearch/data
+    networks:
+      - search_net
+      - backend_net
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.15.0
+    container_name: jooya_opensearch_dashboards
+    environment:
+      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
+      DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    ports:
+      - "5601:5601"
+    networks:
+      - search_net
+  
+  # -----------------------------
+  # Crawler Service
+  # -----------------------------
+  crawler:
+    build:
+      context: /home/amirho/PycharmProjects/JooyaCrawler/
+    container_name: jooya_crawler
+    restart: unless-stopped
+    environment:
+
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_URL: ${POSTGRES_URL}
+
+      DATABASE_URL: ${DATABASE_URL}
+
+      RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
+
+      MONGO_URL: ${MONGO_URL}
+
+      WORKERS: ${WORKERS}
+
+      DEPTH: ${MAX_DEPTH}
+
+      CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
+
+    networks:
+      - backend_net
+
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "9095:9090"
+    networks:
+      - monitoring
+      - backend_net
+
+  loki:
+    image: grafana/loki:2.9.4
+    container_name: loki
+    restart: unless-stopped
+    volumes:
+      - ../monitoring/loki/loki-config.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    command: -config.file=/etc/loki/config.yml
+    ports:
+      - "3110:3100"
+    networks:
+      - monitoring
+
+  promtail:
+    image: grafana/promtail:2.9.4
+    container_name: promtail
+    restart: unless-stopped
+    volumes:
+      - ../monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    command: -config.file=/etc/promtail/config.yml
+    depends_on:
+      - loki
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3100:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - monitoring
+
+volumes:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  postgres_data:
+  mongo_data:
+
+networks:
+  monitoring:
+    driver: bridge
+  backend_net:
+    external: true
+  radar_net:
+    external: true
+  search_net:
+    external: true
+  index_net:
+    external: true

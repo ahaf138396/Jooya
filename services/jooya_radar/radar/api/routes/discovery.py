@@ -1,0 +1,64 @@
+"""Routes for discovery actions."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from radar.api import schemas
+from radar.api.deps import get_discovery_service, get_robots_service, get_scheduler_service, get_sources_service
+from radar.domain.models import FrontierStatus, TaskKind
+from radar.domain.services.discovery_service import DiscoveryService
+from radar.domain.services.robots_service import RobotsService
+from radar.domain.services.scheduler_service import SchedulerService
+from radar.domain.services.sources_service import SourcesService
+from radar.utils.urls import get_host, normalize_url
+
+router = APIRouter(prefix="/discovery", tags=["discovery"])
+
+
+@router.post("/{source_id}/sitemap/refresh")
+def refresh_sitemap(
+    source_id: int,
+    discovery: DiscoveryService = Depends(get_discovery_service),
+    scheduler: SchedulerService = Depends(get_scheduler_service),
+    sources_service: SourcesService = Depends(get_sources_service),
+):
+    source = sources_service.get(source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found")
+    urls = discovery.discover_from_sitemap(source)
+    count = 0
+    for url in urls:
+        scheduler.frontier_repo.upsert_frontier_entry(
+            url=url,
+            source_id=source.id,
+            task_kind=TaskKind.SITEMAP_URLSET,
+            depth=1,
+            priority=source.priority,
+            status=FrontierStatus.SCHEDULED,
+            scheduled_for=None,
+        )
+        count += 1
+    return {"discovered": len(urls), "scheduled": count}
+
+
+@router.post("/{source_id}/seed/refresh")
+def refresh_seeds(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
+    scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
+    return {"scheduled": scheduled}
+
+
+@router.post("/validate-url", response_model=schemas.ValidationResponse)
+def validate_url(
+    payload: schemas.ValidationRequest,
+    robots_service: RobotsService = Depends(get_robots_service),
+    sources_service: SourcesService = Depends(get_sources_service),
+):
+    normalized = normalize_url(payload.url)
+    host = get_host(normalized)
+    source_id = None
+    for source in sources_service.list_sources():
+        if get_host(source.seed_url) == host:
+            source_id = source.id
+            break
+    allowed = robots_service.is_allowed(normalized)
+    return schemas.ValidationResponse(host=host, source_id=source_id, robots_allowed=allowed, normalized_url=normalized)

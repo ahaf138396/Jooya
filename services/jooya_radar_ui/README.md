@@ -1,0 +1,38 @@
+# Jooya Radar UI
+
+A React + TypeScript admin dashboard for the Jooya Radar crawler service. The UI consumes the Radar FastAPI backend via relative
+paths (e.g., `/api/radar/v1/...`) and uses Tailwind CSS for styling plus Recharts for charts.
+
+## Prerequisites
+- Node.js 18+ and npm
+- Tailwind CSS (already configured in this repository)
+
+## Getting Started
+This repository now ships with a minimal Vite + React + Tailwind scaffold so you can clone and run it directly.
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+2. **Run the dev server:**
+   ```bash
+   npm run dev -- --host
+   ```
+   Open the printed URL (typically `http://localhost:5173`). The dashboard will call the Radar backend at relative paths (same
+origin).
+
+To embed the UI into an existing Vite shell instead, copy the `src/` folder plus the root configs (`tailwind.config.cjs`,
+`postcss.config.cjs`, `tsconfig.json`, `tsconfig.node.json`, and `vite.config.ts`).
+
+## Production build
+```bash
+npm run build
+npm run preview
+```
+The build emits an optimized bundle in `dist/` and `npm run preview` serves it locally for smoke testing.
+
+## Notes
+- All API interactions target the Jooya Radar endpoints defined in `openapi.json` (e.g., `/api/radar/v1/sources`, `/api/radar/v1/healthz`).
+- The `src/types/recharts.d.ts` shim quiets type errors for Recharts when using `verbatimModuleSyntax`.
+- For routing, import the page components under `src/pages/` into your preferred router (e.g., React Router) and wrap them with
+`AppLayout` from `src/layouts/AppLayout.tsx`.

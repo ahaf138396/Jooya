@@ -1,0 +1,19 @@
+# Runtime dependencies only (production)
+httpx[http2]
+tortoise-orm
+asyncpg
+pydantic
+pydantic-settings
+loguru
+aiofiles
+aioschedule
+beautifulsoup4
+lxml
+prometheus-client
+python-dotenv
+PyYAML
+uvloop
+motor
+aiohttp
+psycopg2
+trio
