@@ -1,6 +1,9 @@
 """Shared FastAPI dependencies."""
 from __future__ import annotations
 
+from collections.abc import Generator
+
+import httpx
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
@@ -25,8 +28,13 @@ def get_sources_service(session: Session = Depends(get_db)) -> SourcesService:
     return SourcesService(SourcesRepository(session))
 
 
-def get_discovery_service() -> DiscoveryService:
-    return DiscoveryService()
+def get_discovery_service() -> Generator[DiscoveryService, None, None]:
+    client = httpx.Client(timeout=10)
+    discovery_service = DiscoveryService(http_client=client)
+    try:
+        yield discovery_service
+    finally:
+        client.close()
 
 
 def get_scheduler_service(

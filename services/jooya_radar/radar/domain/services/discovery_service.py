@@ -18,7 +18,12 @@ logger = logging.getLogger(__name__)
 
 class DiscoveryService:
     def __init__(self, http_client: httpx.Client | None = None) -> None:
+        self._owns_http_client = http_client is None
         self.http_client = http_client or httpx.Client(timeout=10)
+
+    def close(self) -> None:
+        if self._owns_http_client:
+            self.http_client.close()
 
     def _fetch(self, url: str) -> httpx.Response | None:
         try:
