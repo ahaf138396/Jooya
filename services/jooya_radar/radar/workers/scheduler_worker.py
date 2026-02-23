@@ -17,21 +17,25 @@ def main() -> None:
     last_discovery_refresh = datetime.fromtimestamp(0, tz=timezone.utc)
     while True:
         with SessionLocal() as session:
-            scheduler = SchedulerService(
-                sources_repo=SourcesRepository(session),
-                frontier_repo=FrontierRepository(session),
-                discovery_service=DiscoveryService(),
-                max_seeds_per_run=settings.radar_max_seeds_per_source_per_run,
-                max_recrawl_per_run=settings.radar_max_recrawl_per_source_per_run,
-                max_frontier_per_source=settings.radar_max_frontier_per_source,
-                max_global_per_run=settings.radar_scheduler_global_limit_per_run,
-                worker_concurrency_hint=settings.radar_worker_concurrency_hint,
-            )
-            now = datetime.now(timezone.utc)
-            scheduler.run_scheduler_iteration(now, global_budget=settings.radar_scheduler_global_limit_per_run)
-            if now - last_discovery_refresh >= timedelta(seconds=settings.radar_discovery_refresh_interval_seconds):
-                scheduler.refresh_discovery_for_sources(now, global_budget=settings.radar_scheduler_global_limit_per_run)
-                last_discovery_refresh = now
+            discovery_service = DiscoveryService()
+            try:
+                scheduler = SchedulerService(
+                    sources_repo=SourcesRepository(session),
+                    frontier_repo=FrontierRepository(session),
+                    discovery_service=discovery_service,
+                    max_seeds_per_run=settings.radar_max_seeds_per_source_per_run,
+                    max_recrawl_per_run=settings.radar_max_recrawl_per_source_per_run,
+                    max_frontier_per_source=settings.radar_max_frontier_per_source,
+                    max_global_per_run=settings.radar_scheduler_global_limit_per_run,
+                    worker_concurrency_hint=settings.radar_worker_concurrency_hint,
+                )
+                now = datetime.now(timezone.utc)
+                scheduler.run_scheduler_iteration(now, global_budget=settings.radar_scheduler_global_limit_per_run)
+                if now - last_discovery_refresh >= timedelta(seconds=settings.radar_discovery_refresh_interval_seconds):
+                    scheduler.refresh_discovery_for_sources(now, global_budget=settings.radar_scheduler_global_limit_per_run)
+                    last_discovery_refresh = now
+            finally:
+                discovery_service.close()
         time.sleep(settings.radar_scheduler_interval_seconds)
 
 
