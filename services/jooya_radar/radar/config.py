@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from typing import Optional
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -26,6 +27,9 @@ class Settings(BaseSettings):
     radar_stats_refresh_interval_seconds: int = Field(default=900, alias="RADAR_STATS_REFRESH_INTERVAL_SECONDS")
 
     joya_bot_user_agent: str = Field(default="JooyaBot/1.0", alias="JOYA_BOT_USER_AGENT")
+    env: str = Field(default="dev", alias="ENV")
+    cors_allow_origins: str = Field(default="", alias="CORS_ALLOW_ORIGINS")
+    cors_allow_credentials: bool = Field(default=True, alias="CORS_ALLOW_CREDENTIALS")
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -39,6 +43,18 @@ class Settings(BaseSettings):
         if not dsn:
             raise ValueError("DATABASE_URL or RADAR_DATABASE_URL must be set")
         return normalize_database_url(dsn)
+
+    @property
+    def resolved_cors_allow_origins(self) -> list[str]:
+        if self.cors_allow_origins:
+            stripped = self.cors_allow_origins.strip()
+            if stripped.startswith("["):
+                return [origin.strip() for origin in json.loads(stripped) if origin.strip()]
+            return [origin.strip() for origin in stripped.split(",") if origin.strip()]
+
+        if self.env.lower() in {"dev", "development", "local"}:
+            return ["http://localhost:5173", "http://127.0.0.1:5173"]
+        return []
 
 
 def normalize_database_url(dsn: str) -> str:
