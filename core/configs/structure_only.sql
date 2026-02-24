@@ -235,32 +235,34 @@ ALTER SEQUENCE public.crawl_error_logs_id_seq OWNED BY public.crawl_error_logs.i
 
 
 --
--- Name: crawl_queue; Type: TABLE; Schema: public; Owner: -
+-- Name: crawl_queue_archive; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.crawl_queue (
+CREATE TABLE public.crawl_queue_archive (
     id integer NOT NULL,
     url character varying(2048) NOT NULL,
-    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    legacy_status character varying(20) NOT NULL,
+    frontier_status public.frontierstatus,
     priority integer DEFAULT 0 NOT NULL,
     scheduled_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     last_attempt_at timestamp with time zone,
-    error_count integer DEFAULT 0 NOT NULL
+    error_count integer DEFAULT 0 NOT NULL,
+    archived_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
 --
--- Name: TABLE crawl_queue; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE crawl_queue_archive; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.crawl_queue IS 'صف URL ها برای خزش.';
+COMMENT ON TABLE public.crawl_queue_archive IS 'Legacy crawl_queue rows archived after urls_frontier migration.';
 
 
 --
--- Name: crawl_queue_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+-- Name: crawl_queue_archive_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
-CREATE SEQUENCE public.crawl_queue_id_seq
+CREATE SEQUENCE public.crawl_queue_archive_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -270,10 +272,10 @@ CREATE SEQUENCE public.crawl_queue_id_seq
 
 
 --
--- Name: crawl_queue_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+-- Name: crawl_queue_archive_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
 --
 
-ALTER SEQUENCE public.crawl_queue_id_seq OWNED BY public.crawl_queue.id;
+ALTER SEQUENCE public.crawl_queue_archive_id_seq OWNED BY public.crawl_queue_archive.id;
 
 
 --
@@ -603,6 +605,27 @@ CREATE TABLE public.urls_frontier (
 );
 
 
+-- Name: crawl_queue; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.crawl_queue AS
+SELECT
+    f.id,
+    f.url,
+    CASE
+        WHEN f.status = 'SCHEDULED'::public.frontierstatus THEN 'pending'::text
+        WHEN f.status = 'IN_PROGRESS'::public.frontierstatus THEN 'processing'::text
+        WHEN f.status = 'DONE'::public.frontierstatus THEN 'done'::text
+        WHEN f.status = 'FAILED'::public.frontierstatus THEN 'error'::text
+    END AS status,
+    f.priority,
+    COALESCE(f.scheduled_for, f.created_at) AS scheduled_at,
+    f.updated_at AS last_attempt_at,
+    COALESCE(f.fail_count, 0) AS error_count
+FROM public.urls_frontier f;
+
+
+--
 --
 -- Name: frontier_url_sources; Type: TABLE; Schema: public; Owner: -
 --
@@ -642,10 +665,10 @@ ALTER TABLE ONLY public.crawl_error_logs ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
--- Name: crawl_queue id; Type: DEFAULT; Schema: public; Owner: -
+-- Name: crawl_queue_archive id; Type: DEFAULT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.crawl_queue ALTER COLUMN id SET DEFAULT nextval('public.crawl_queue_id_seq'::regclass);
+ALTER TABLE ONLY public.crawl_queue_archive ALTER COLUMN id SET DEFAULT nextval('public.crawl_queue_archive_id_seq'::regclass);
 
 
 --
@@ -713,19 +736,19 @@ ALTER TABLE ONLY public.crawl_error_logs
 
 
 --
--- Name: crawl_queue crawl_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: crawl_queue_archive crawl_queue_archive_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.crawl_queue
-    ADD CONSTRAINT crawl_queue_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.crawl_queue_archive
+    ADD CONSTRAINT crawl_queue_archive_pkey PRIMARY KEY (id);
 
 
 --
--- Name: crawl_queue crawl_queue_url_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: crawl_queue_archive crawl_queue_archive_url_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.crawl_queue
-    ADD CONSTRAINT crawl_queue_url_key UNIQUE (url);
+ALTER TABLE ONLY public.crawl_queue_archive
+    ADD CONSTRAINT crawl_queue_archive_url_key UNIQUE (url, archived_at);
 
 
 --
@@ -863,7 +886,7 @@ ALTER TABLE ONLY public.urls_frontier
 -- Name: crawl_queue_scheduled_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX crawl_queue_scheduled_at_idx ON public.crawl_queue USING btree (scheduled_at);
+CREATE INDEX crawl_queue_archive_scheduled_at_idx ON public.crawl_queue_archive USING btree (scheduled_at);
 
 
 --
@@ -884,21 +907,21 @@ CREATE INDEX idx_crawl_error_url_31789c ON public.crawl_error_logs USING btree (
 -- Name: idx_crawl_queue_priorit_2868b4; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_crawl_queue_priorit_2868b4 ON public.crawl_queue USING btree (priority);
+CREATE INDEX idx_crawl_queue_archive_priorit_2868b4 ON public.crawl_queue_archive USING btree (priority);
 
 
 --
--- Name: idx_crawl_queue_status_1263cf; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_crawl_queue_archive_status_1263cf; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_crawl_queue_status_1263cf ON public.crawl_queue USING btree (status);
+CREATE INDEX idx_crawl_queue_archive_status_1263cf ON public.crawl_queue_archive USING btree (legacy_status);
 
 
 --
--- Name: idx_crawl_queue_status_cefda8; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_crawl_queue_archive_status_cefda8; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_crawl_queue_status_cefda8 ON public.crawl_queue USING btree (status, priority);
+CREATE INDEX idx_crawl_queue_archive_status_cefda8 ON public.crawl_queue_archive USING btree (legacy_status, priority);
 
 
 --

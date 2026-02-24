@@ -38,13 +38,12 @@ async def init_postgres() -> None:
             "or define POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB."
         )
 
-    logger.info("Initializing PostgreSQL and ORM models (config source: {}).", source)
+    logger.info("Initializing PostgreSQL and ORM models (urls_frontier is queue source of truth, config source: {}).", source)
 
     await Tortoise.init(
         db_url=db_url,
         modules={
             "models": [
-                "crawler.storage.models.queue_model",
                 "crawler.storage.models.page_model",
                 "crawler.storage.models.outbound_link_model",
                 "crawler.storage.models.page_decision_model",
