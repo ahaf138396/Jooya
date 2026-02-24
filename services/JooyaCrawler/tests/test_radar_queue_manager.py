@@ -7,10 +7,20 @@ from crawler.storage.radar_queue_manager import (
     STATUS_SCHEDULED,
 )
 
+@pytest.fixture(autouse=True)
+def set_radar_database_url(monkeypatch):
+    monkeypatch.setenv("RADAR_DATABASE_URL", "postgresql://user:pw@host:5432/db")
 
 class RecordingConnection:
     def __init__(self, *, fetchrow_result=None, fetchval_result=0):
-        self.fetchrow_result = fetchrow_result
+        default_preflight_row = {
+            "has_urls_frontier": True,
+            "has_sources": True,
+            "has_frontierstatus_enum": True,
+            "has_taskkind_enum": True,
+            "has_errorcategory_enum": True,
+        }
+        self.fetchrow_result = fetchrow_result if fetchrow_result is not None else default_preflight_row
         self.fetchval_result = fetchval_result
         self.executed = []
         self.fetchval_calls = []
@@ -25,12 +35,14 @@ class RecordingConnection:
 
     async def fetchrow(self, *args):
         self.fetchrow_calls.append(args)
+        if isinstance(self.fetchrow_result, list):
+            if not self.fetchrow_result:
+                return None
+            return self.fetchrow_result.pop(0)
         return self.fetchrow_result
-
 
 class AsyncpgConnectionDouble(RecordingConnection):
     """Behaves like asyncpg connection while bypassing RecordingConnection shortcut."""
-
 
 class AcquireContext:
     def __init__(self, connection):
@@ -42,7 +54,6 @@ class AcquireContext:
     async def __aexit__(self, exc_type, exc, tb):
         return False
 
-
 class DummyPool:
     def __init__(self, connection):
         self.connection = connection
@@ -53,7 +64,6 @@ class DummyPool:
 
     async def close(self):
         self.closed = True
-
 
 @pytest.mark.anyio
 async def test_connect_normalizes_radar_url(monkeypatch):
@@ -76,7 +86,6 @@ async def test_connect_normalizes_radar_url(monkeypatch):
     assert created["dsn"] == "postgresql://user:pw@host:5432/db"
     assert created["min_size"] == 1
     assert created["max_size"] == 10
-
 
 @pytest.mark.anyio
 async def test_connect_uses_pool_size_from_environment(monkeypatch):
@@ -102,7 +111,6 @@ async def test_connect_uses_pool_size_from_environment(monkeypatch):
     assert created["min_size"] == 2
     assert created["max_size"] == 12
 
-
 @pytest.mark.anyio
 async def test_connect_aligns_pool_max_size_when_smaller_than_min(monkeypatch):
     created = {}
@@ -126,6 +134,36 @@ async def test_connect_aligns_pool_max_size_when_smaller_than_min(monkeypatch):
     assert created["max_size"] == 8
     assert isinstance(manager.pool, DummyPool)
 
+@pytest.mark.anyio
+async def test_connect_fails_when_frontier_table_missing_after_preflight_retries(monkeypatch):
+    async def fake_create_pool(dsn, min_size, max_size):
+        _ = (dsn, min_size, max_size)
+        missing_frontier = {
+            "has_urls_frontier": False,
+            "has_sources": True,
+            "has_frontierstatus_enum": True,
+            "has_taskkind_enum": True,
+            "has_errorcategory_enum": True,
+        }
+        return DummyPool(RecordingConnection(fetchrow_result=[missing_frontier, missing_frontier]))
+
+    async def fake_sleep(_seconds):
+        return None
+
+    monkeypatch.setenv("RADAR_DATABASE_URL", "postgresql://user:pw@host:5432/db")
+    monkeypatch.setenv("QUEUE_SCHEMA_PREFLIGHT_RETRIES", "2")
+    monkeypatch.setenv("QUEUE_SCHEMA_PREFLIGHT_BACKOFF_BASE_SECONDS", "0")
+    monkeypatch.setattr(
+        "crawler.storage.radar_queue_manager.asyncpg.create_pool", fake_create_pool
+    )
+    monkeypatch.setattr("crawler.storage.radar_queue_manager.asyncio.sleep", fake_sleep)
+
+    manager = RadarQueueManager()
+
+    with pytest.raises(RuntimeError, match="public.urls_frontier"):
+        await manager.connect()
+
+    assert manager.pool is None
 
 @pytest.mark.anyio
 async def test_connect_raises_after_cleanup_on_failure(monkeypatch):
@@ -144,7 +182,6 @@ async def test_connect_raises_after_cleanup_on_failure(monkeypatch):
 
     assert manager.pool is None
 
-
 @pytest.mark.anyio
 async def test_enqueue_url_respects_max_depth(monkeypatch):
     manager = RadarQueueManager(max_depth=1)
@@ -154,7 +191,6 @@ async def test_enqueue_url_respects_max_depth(monkeypatch):
     await manager.enqueue_url("https://example.com/depth2", source_id=1, depth=2, priority=0)
 
     assert conn.executed == []
-
 
 @pytest.mark.anyio
 async def test_enqueue_url_persists_when_depth_allowed():
@@ -179,7 +215,6 @@ async def test_enqueue_url_persists_when_depth_allowed():
         STATUS_SCHEDULED,
     )
 
-
 @pytest.mark.anyio
 async def test_enqueue_url_conflict_without_force_recrawl_does_not_reschedule(monkeypatch):
     monkeypatch.setenv("RADAR_DATABASE_URL", "postgresql://user:pw@host:5432/db")
@@ -203,7 +238,6 @@ async def test_enqueue_url_conflict_without_force_recrawl_does_not_reschedule(mo
     assert "WHERE urls_frontier.status IN ($8, $9)" in query
     assert args[7] == "FAILED"
     assert args[8] == STATUS_SCHEDULED
-
 
 @pytest.mark.anyio
 async def test_enqueue_url_conflict_with_force_recrawl_forces_reschedule(monkeypatch):
@@ -230,7 +264,6 @@ async def test_enqueue_url_conflict_with_force_recrawl_forces_reschedule(monkeyp
     assert "WHERE urls_frontier.status IS DISTINCT FROM $5" in query
     assert args[4] == STATUS_SCHEDULED
 
-
 @pytest.mark.anyio
 async def test_dequeue_task_returns_frontier_task():
     manager = RadarQueueManager(max_depth=None)
@@ -252,7 +285,6 @@ async def test_dequeue_task_returns_frontier_task():
     assert task.priority == row["priority"]
     assert conn.fetchrow_calls  # ensures query executed
 
-
 @pytest.mark.anyio
 async def test_count_scheduled_without_pool_is_zero():
     manager = RadarQueueManager(max_depth=None)
@@ -260,7 +292,6 @@ async def test_count_scheduled_without_pool_is_zero():
 
     count = await manager.count_scheduled()
     assert count == 0
-
 
 @pytest.mark.anyio
 async def test_mark_done_and_failed_execute_statements():
@@ -286,7 +317,6 @@ async def test_mark_done_and_failed_execute_statements():
     assert second_args[4] == "NETWORK"
     assert second_args[5] == 7
 
-
 @pytest.mark.anyio
 async def test_reschedule_normalizes_error_category_for_sql():
     manager = RadarQueueManager(max_depth=None)
@@ -299,7 +329,6 @@ async def test_reschedule_normalizes_error_category_for_sql():
     call = conn.fetchrow_calls[0]
     assert call[6] == "NETWORK"
 
-
 @pytest.mark.anyio
 async def test_mark_done_increments_crawled_count_when_limited():
     manager = RadarQueueManager(max_depth=None, max_pages=2)
@@ -310,7 +339,6 @@ async def test_mark_done_increments_crawled_count_when_limited():
     await manager.mark_done(5, 200)
 
     assert manager.crawled_count == 2
-
 
 @pytest.mark.anyio
 async def test_enqueue_respects_max_pages(monkeypatch):
@@ -328,7 +356,6 @@ async def test_enqueue_respects_max_pages(monkeypatch):
 
     assert conn.executed == []
     assert manager.has_reached_max_pages()
-
 
 @pytest.mark.anyio
 async def test_mark_terminal_failed_normalizes_error_category_for_sql():
