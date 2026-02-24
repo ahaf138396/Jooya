@@ -1,0 +1,26 @@
+name: Radar UI smoke check
+
+on:
+  push:
+    paths:
+      - "services/jooya_radar_ui/**"
+      - ".github/workflows/radar-ui-smoke-check.yml"
+  pull_request:
+    paths:
+      - "services/jooya_radar_ui/**"
+      - ".github/workflows/radar-ui-smoke-check.yml"
+
+jobs:
+  smoke-dist-base-url:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/jooya_radar_ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm install
+      - run: ./smoke-check-dist-base-url.sh
