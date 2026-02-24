@@ -149,6 +149,23 @@ MAX_DOWNLOAD_MB=2
 
 ---
 
+# 🔧 Env موردنیاز
+
+| Variable | Required | توضیح |
+| --- | --- | --- |
+| `POSTGRES_HOST` | بله | آدرس PostgreSQL. |
+| `POSTGRES_PORT` | بله | پورت PostgreSQL. |
+| `POSTGRES_USER` | بله | نام کاربر PostgreSQL. |
+| `POSTGRES_PASSWORD` | بله | رمز PostgreSQL. |
+| `POSTGRES_DB` | بله | نام دیتابیس PostgreSQL. |
+| `POSTGRES_URL` | بله | DSN اتصال crawler به PostgreSQL. |
+| `DATABASE_URL` | بله | DSN عمومی دیتابیس برای اجزای crawler. |
+| `RADAR_DATABASE_URL` | خیر | DSN مجزای Radar (در صورت تفکیک DB). |
+| `MONGO_URL` | بله | آدرس MongoDB برای ذخیره HTML خام. |
+| `WORKERS` | خیر | تعداد workerها. |
+| `MAX_DEPTH` | خیر | عمق crawl (در Compose به `DEPTH` map می‌شود). |
+| `CRAWLER_LOG_LEVEL` | خیر | سطح log سرویس crawler. |
+
 # 🐳 Run With Docker (Recommended)
 
 ```
