@@ -536,25 +536,37 @@ class RadarQueueManager:
             if force_recrawl:
                 await conn.execute(
                     """
-                    INSERT INTO urls_frontier (url, source_id, depth, priority, status, task_kind,
-                                               scheduled_for, last_scheduled_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), NOW())
-                    ON CONFLICT (url, source_id, task_kind)
-                        DO UPDATE SET
-                                      depth = LEAST(urls_frontier.depth, EXCLUDED.depth),
-                                      priority = GREATEST(urls_frontier.priority, EXCLUDED.priority),
-                                      status = $5,
-                                      scheduled_for = COALESCE(EXCLUDED.scheduled_for, NOW()),
-                                      fail_count = 0,
-                                      last_error_code = NULL,
-                                      error_category = NULL,
-                                      last_scheduled_at = NOW(),
-                                      updated_at = NOW()
-                    WHERE urls_frontier.status IS DISTINCT FROM $5
-                          OR urls_frontier.scheduled_for IS DISTINCT FROM COALESCE(EXCLUDED.scheduled_for, NOW())
-                          OR COALESCE(urls_frontier.fail_count, 0) <> 0
-                          OR urls_frontier.last_error_code IS NOT NULL
-                          OR urls_frontier.error_category IS NOT NULL
+                    WITH frontier_upsert AS (
+                        INSERT INTO urls_frontier (url, source_id, depth, priority, status, task_kind,
+                                                   scheduled_for, last_scheduled_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), NOW())
+                        ON CONFLICT (url, task_kind)
+                            DO UPDATE SET
+                                          depth = LEAST(urls_frontier.depth, EXCLUDED.depth),
+                                          priority = GREATEST(urls_frontier.priority, EXCLUDED.priority),
+                                          status = $5,
+                                          scheduled_for = COALESCE(EXCLUDED.scheduled_for, NOW()),
+                                          fail_count = 0,
+                                          last_error_code = NULL,
+                                          error_category = NULL,
+                                          last_scheduled_at = NOW(),
+                                          updated_at = NOW()
+                        WHERE urls_frontier.status IS DISTINCT FROM $5
+                              OR urls_frontier.scheduled_for IS DISTINCT FROM COALESCE(EXCLUDED.scheduled_for, NOW())
+                              OR COALESCE(urls_frontier.fail_count, 0) <> 0
+                              OR urls_frontier.last_error_code IS NOT NULL
+                              OR urls_frontier.error_category IS NOT NULL
+                        RETURNING id
+                    ), frontier_ref AS (
+                        SELECT id FROM frontier_upsert
+                        UNION ALL
+                        SELECT id FROM urls_frontier WHERE url = $1 AND task_kind = $6
+                        LIMIT 1
+                    )
+                    INSERT INTO frontier_url_sources (frontier_id, source_id, discovered_at)
+                    SELECT id, $2, NOW() FROM frontier_ref
+                    ON CONFLICT (frontier_id, source_id)
+                        DO UPDATE SET discovered_at = EXCLUDED.discovered_at
                     """,
                     url,
                     source_id,
@@ -568,15 +580,27 @@ class RadarQueueManager:
 
             await conn.execute(
                 """
-                INSERT INTO urls_frontier (url, source_id, depth, priority, status, task_kind,
-                                           scheduled_for, last_scheduled_at)
-                VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), NOW())
-                ON CONFLICT (url, source_id, task_kind)
-                    DO UPDATE SET
-                                  depth = LEAST(urls_frontier.depth, EXCLUDED.depth),
-                                  priority = GREATEST(urls_frontier.priority, EXCLUDED.priority),
-                                  updated_at = NOW()
-                WHERE urls_frontier.status IN ($8, $9)
+                WITH frontier_upsert AS (
+                    INSERT INTO urls_frontier (url, source_id, depth, priority, status, task_kind,
+                                               scheduled_for, last_scheduled_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), NOW())
+                    ON CONFLICT (url, task_kind)
+                        DO UPDATE SET
+                                      depth = LEAST(urls_frontier.depth, EXCLUDED.depth),
+                                      priority = GREATEST(urls_frontier.priority, EXCLUDED.priority),
+                                      updated_at = NOW()
+                    WHERE urls_frontier.status IN ($8, $9)
+                    RETURNING id
+                ), frontier_ref AS (
+                    SELECT id FROM frontier_upsert
+                    UNION ALL
+                    SELECT id FROM urls_frontier WHERE url = $1 AND task_kind = $6
+                    LIMIT 1
+                )
+                INSERT INTO frontier_url_sources (frontier_id, source_id, discovered_at)
+                SELECT id, $2, NOW() FROM frontier_ref
+                ON CONFLICT (frontier_id, source_id)
+                    DO UPDATE SET discovered_at = EXCLUDED.discovered_at
                 """,
                 url,
                 source_id,

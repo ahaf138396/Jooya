@@ -232,10 +232,12 @@ async def test_enqueue_url_conflict_without_force_recrawl_does_not_reschedule(mo
 
     assert len(conn.executed) == 1
     query, args = conn.executed[0]
-    assert "ON CONFLICT (url, source_id, task_kind)" in query
+    assert "ON CONFLICT (url, task_kind)" in query
     assert "status = $5" not in query
     assert "fail_count = 0" not in query
     assert "WHERE urls_frontier.status IN ($8, $9)" in query
+    assert "INSERT INTO frontier_url_sources" in query
+    assert "ON CONFLICT (frontier_id, source_id)" in query
     assert args[7] == "FAILED"
     assert args[8] == STATUS_SCHEDULED
 
@@ -256,12 +258,14 @@ async def test_enqueue_url_conflict_with_force_recrawl_forces_reschedule(monkeyp
 
     assert len(conn.executed) == 1
     query, args = conn.executed[0]
-    assert "ON CONFLICT (url, source_id, task_kind)" in query
+    assert "ON CONFLICT (url, task_kind)" in query
     assert "status = $5" in query
     assert "scheduled_for = COALESCE(EXCLUDED.scheduled_for, NOW())" in query
     assert "fail_count = 0" in query
     assert "last_error_code = NULL" in query
     assert "WHERE urls_frontier.status IS DISTINCT FROM $5" in query
+    assert "INSERT INTO frontier_url_sources" in query
+    assert "ON CONFLICT (frontier_id, source_id)" in query
     assert args[4] == STATUS_SCHEDULED
 
 @pytest.mark.anyio

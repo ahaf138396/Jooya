@@ -201,7 +201,14 @@ CREATE TABLE IF NOT EXISTS public.urls_frontier (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     error_category public.errorcategory,
-    CONSTRAINT uq_frontier_url_source UNIQUE (url, source_id, task_kind)
+    CONSTRAINT uq_frontier_url_source UNIQUE (url, task_kind)
+);
+
+CREATE TABLE IF NOT EXISTS public.frontier_url_sources (
+    frontier_id integer NOT NULL,
+    source_id integer NOT NULL,
+    discovered_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT frontier_url_sources_pkey PRIMARY KEY (frontier_id, source_id)
 );
 
 ALTER TABLE IF EXISTS public.outbound_links
@@ -229,6 +236,16 @@ ALTER TABLE IF EXISTS public.urls_frontier
 ALTER TABLE IF EXISTS public.urls_frontier
     ADD CONSTRAINT urls_frontier_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id);
 
+ALTER TABLE IF EXISTS public.frontier_url_sources
+    DROP CONSTRAINT IF EXISTS frontier_url_sources_frontier_id_fkey;
+ALTER TABLE IF EXISTS public.frontier_url_sources
+    ADD CONSTRAINT frontier_url_sources_frontier_id_fkey FOREIGN KEY (frontier_id) REFERENCES public.urls_frontier(id) ON DELETE CASCADE;
+
+ALTER TABLE IF EXISTS public.frontier_url_sources
+    DROP CONSTRAINT IF EXISTS frontier_url_sources_source_id_fkey;
+ALTER TABLE IF EXISTS public.frontier_url_sources
+    ADD CONSTRAINT frontier_url_sources_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id) ON DELETE CASCADE;
+
 CREATE INDEX IF NOT EXISTS crawl_queue_scheduled_at_idx ON public.crawl_queue USING btree (scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_crawl_error_url_timestamp ON public.crawl_error_logs USING btree (url, "timestamp");
 CREATE INDEX IF NOT EXISTS idx_crawl_queue_status_priority ON public.crawl_queue USING btree (status, priority);
@@ -236,6 +253,7 @@ CREATE INDEX IF NOT EXISTS idx_crawled_pages_url_fetched_at ON public.crawled_pa
 CREATE INDEX IF NOT EXISTS idx_domain_crawl_policy_domain ON public.domain_crawl_policy USING btree (domain);
 CREATE INDEX IF NOT EXISTS idx_frontier_dequeue ON public.urls_frontier USING btree (status, scheduled_for, priority DESC, id);
 CREATE INDEX IF NOT EXISTS idx_frontier_source_status ON public.urls_frontier USING btree (source_id, status);
+CREATE INDEX IF NOT EXISTS idx_frontier_url_sources_source_id ON public.frontier_url_sources USING btree (source_id, discovered_at DESC);
 CREATE INDEX IF NOT EXISTS idx_outbound_links_target_url ON public.outbound_links USING btree (target_url);
 CREATE INDEX IF NOT EXISTS idx_page_decisions_page_id ON public.page_decisions USING btree (page_id);
 CREATE INDEX IF NOT EXISTS idx_page_decisions_version ON public.page_decisions USING btree (decision_version);

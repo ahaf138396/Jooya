@@ -595,6 +595,17 @@ CREATE TABLE public.urls_frontier (
 
 
 --
+-- Name: frontier_url_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.frontier_url_sources (
+    frontier_id integer NOT NULL,
+    source_id integer NOT NULL,
+    discovered_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: urls_frontier_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -813,11 +824,19 @@ ALTER TABLE ONLY public.sources
 
 
 --
+-- Name: frontier_url_sources frontier_url_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_url_sources
+    ADD CONSTRAINT frontier_url_sources_pkey PRIMARY KEY (frontier_id, source_id);
+
+
+--
 -- Name: urls_frontier uq_frontier_url_source; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.urls_frontier
-    ADD CONSTRAINT uq_frontier_url_source UNIQUE (url, source_id);
+    ADD CONSTRAINT uq_frontier_url_source UNIQUE (url);
 
 
 --
@@ -903,6 +922,13 @@ CREATE INDEX idx_frontier_dequeue ON public.urls_frontier USING btree (status, s
 --
 
 CREATE INDEX idx_frontier_source_status ON public.urls_frontier USING btree (source_id, status);
+
+
+--
+-- Name: idx_frontier_url_sources_source_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_frontier_url_sources_source_id ON public.frontier_url_sources USING btree (source_id, discovered_at DESC);
 
 
 --
@@ -1063,6 +1089,22 @@ ALTER TABLE ONLY public.source_stats
 
 
 --
+-- Name: frontier_url_sources frontier_url_sources_frontier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_url_sources
+    ADD CONSTRAINT frontier_url_sources_frontier_id_fkey FOREIGN KEY (frontier_id) REFERENCES public.urls_frontier(id) ON DELETE CASCADE;
+
+
+--
+-- Name: frontier_url_sources frontier_url_sources_source_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_url_sources
+    ADD CONSTRAINT frontier_url_sources_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id) ON DELETE CASCADE;
+
+
+--
 -- Name: urls_frontier urls_frontier_source_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1139,4 +1181,3 @@ COMMENT ON DATABASE postgres IS 'default administrative connection database';
 --
 -- PostgreSQL database cluster dump complete
 --
-
