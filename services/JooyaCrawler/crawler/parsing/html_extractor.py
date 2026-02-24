@@ -584,7 +584,7 @@ class PageProcessor:
             self._sentence_kept_count = len(sentences)
             return text
         self._sentence_kept_count = len(filtered)
-        return "\n".join(filtered)
+        return " ".join(filtered)
 
     def get_extraction_method(self) -> str:
         block_method = "heuristic"
@@ -832,7 +832,7 @@ class PageProcessor:
             cleaned.append(s)
 
         if cleaned:
-            return "\n".join(cleaned)
+            return " ".join(cleaned)
         return self._clean(text)
 
     def _prune_hidden_content(self, soup: BeautifulSoup) -> None:
