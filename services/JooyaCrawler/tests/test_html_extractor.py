@@ -44,6 +44,46 @@ def test_extract_text_downranks_link_heavy_blocks():
     assert "main story content" in text
 
 
+def test_extract_text_dedupes_nested_candidate_blocks():
+    html = (
+        "<html><body>"
+        "<article>"
+        "<div><p>این متن اصلی گزارش است و نباید دوبار در خروجی دیده شود.</p></div>"
+        "</article>"
+        "</body></html>"
+    )
+
+    text = extract_text(html)
+    assert text.count("این متن اصلی گزارش است") == 1
+
+
+def test_extract_text_skips_hidden_mobile_desktop_duplicates():
+    html = (
+        "<html><body>"
+        "<section class='hidden md:block'><p>این متن فقط برای دسکتاپ است و باید حذف شود.</p></section>"
+        "<section><p>این متن عمومی خبر است و باید باقی بماند.</p></section>"
+        "</body></html>"
+    )
+
+    text = extract_text(html)
+    assert "فقط برای دسکتاپ" not in text
+    assert "متن عمومی خبر" in text
+
+
+def test_extract_text_preserves_line_breaks_between_sentences():
+    html = (
+        "<html><body>"
+        "<article>"
+        "<p>جمله اول گزارش کامل است و طول کافی دارد.</p>"
+        "<p>جمله دوم هم اطلاعات تکمیلی دارد و باید در خط بعدی بماند.</p>"
+        "</article>"
+        "</body></html>"
+    )
+
+    text = extract_text(html)
+    assert "\n" in text
+
+
 @pytest.mark.parametrize(
     "href,expected",
     [

@@ -43,6 +43,12 @@ NOISY_CONTAINER_KEYWORDS = (
     "social",
     "share",
 )
+HIDDEN_CLASS_HINTS = (
+    "hidden",
+    "sr-only",
+    "visually-hidden",
+    "d-none",
+)
 POSITIVE_ARIA_ROLES = ("main", "article", "document", "region")
 NEGATIVE_ARIA_ROLES = ("navigation", "complementary", "banner", "contentinfo", "search")
 PUNCTUATION_CHARS = set(".,!?؟،؛:؛")
@@ -415,6 +421,7 @@ class PageProcessor:
         for tag in soup(NOISE_TAGS):
             tag.decompose()
 
+        self._prune_hidden_content(soup)
         self._apply_domain_profile_prune(soup)
         self._prune_boilerplate(soup)
 
@@ -498,6 +505,7 @@ class PageProcessor:
                 ensemble_pool = confident_ml_blocks
 
         top_blocks = sorted(ensemble_pool, key=lambda x: (x[6], x[5] if x[5] is not None else -1.0, x[1]), reverse=True)[:5]
+        top_blocks = self._dedupe_overlapping_blocks(top_blocks)
 
         # 2. Sort by DOM order
         top_blocks.sort(key=lambda x: x[2])
@@ -576,7 +584,7 @@ class PageProcessor:
             self._sentence_kept_count = len(sentences)
             return text
         self._sentence_kept_count = len(filtered)
-        return " ".join(filtered)
+        return "\n".join(filtered)
 
     def get_extraction_method(self) -> str:
         block_method = "heuristic"
@@ -824,8 +832,75 @@ class PageProcessor:
             cleaned.append(s)
 
         if cleaned:
-            return " ".join(cleaned)
+            return "\n".join(cleaned)
         return self._clean(text)
+
+    def _prune_hidden_content(self, soup: BeautifulSoup) -> None:
+        for node in soup.find_all(True):
+            if node.parent is None:
+                continue
+
+            if node.has_attr("hidden"):
+                self._audit("drop-hidden:hidden-attr", node.get_text(" ", strip=True))
+                node.decompose()
+                continue
+
+            aria_hidden = str(node.get("aria-hidden", "")).strip().lower()
+            if aria_hidden == "true":
+                self._audit("drop-hidden:aria-hidden", node.get_text(" ", strip=True))
+                node.decompose()
+                continue
+
+            style = str(node.get("style", "")).replace(" ", "").lower()
+            if "display:none" in style or "visibility:hidden" in style:
+                self._audit("drop-hidden:inline-style", node.get_text(" ", strip=True))
+                node.decompose()
+                continue
+
+            classes = node.get("class", [])
+            class_tokens = classes if isinstance(classes, list) else str(classes).split()
+            class_signature = " ".join(str(cls).lower() for cls in class_tokens)
+            if any(hint in class_signature for hint in HIDDEN_CLASS_HINTS):
+                self._audit("drop-hidden:class-hint", node.get_text(" ", strip=True))
+                node.decompose()
+
+    def _dedupe_overlapping_blocks(
+        self,
+        blocks: list[tuple[float, float, int, str, Tag, Optional[float], float]],
+    ) -> list[tuple[float, float, int, str, Tag, Optional[float], float]]:
+        selected: list[tuple[float, float, int, str, Tag, Optional[float], float]] = []
+        normalized_texts: list[str] = []
+
+        for item in blocks:
+            _, _, _, text, tag, _, _ = item
+            normalized = self._normalize_persian_text(text).lower()
+
+            duplicate = False
+            for selected_item, selected_normalized in zip(selected, normalized_texts):
+                selected_tag = selected_item[4]
+                if tag is selected_tag:
+                    duplicate = True
+                    break
+
+                if tag in selected_tag.descendants or selected_tag in tag.descendants:
+                    if normalized == selected_normalized:
+                        self._audit("drop-block:ancestor-descendant-duplicate", text)
+                        duplicate = True
+                        break
+
+                shorter = min(len(normalized), len(selected_normalized))
+                if shorter >= 80 and (normalized in selected_normalized or selected_normalized in normalized):
+                    self._audit("drop-block:text-overlap-duplicate", text)
+                    duplicate = True
+                    break
+
+            if duplicate:
+                continue
+
+            selected.append(item)
+            normalized_texts.append(normalized)
+
+        return selected
 
     def _build_block_fingerprint(self, text: str, ngram_size: int = 4) -> Optional[str]:
         min_len = self.domain_context.min_text_length if self.domain_context else 120
