@@ -36,6 +36,38 @@ ALLOWED_ERROR_CATEGORIES = {
     "UNEXPECTED",
 }
 
+SCHEMA_PREFLIGHT_DEPENDENCIES = {
+    "urls_frontier": "table public.urls_frontier",
+    "sources": "table public.sources",
+    "frontierstatus": "enum public.frontierstatus",
+    "taskkind": "enum public.taskkind",
+    "errorcategory": "enum public.errorcategory",
+}
+
+SCHEMA_PREFLIGHT_QUERY = """
+SELECT
+    to_regclass('public.urls_frontier') IS NOT NULL AS has_urls_frontier,
+    to_regclass('public.sources') IS NOT NULL AS has_sources,
+    EXISTS (
+        SELECT 1
+        FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public' AND t.typname = 'frontierstatus'
+    ) AS has_frontierstatus_enum,
+    EXISTS (
+        SELECT 1
+        FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public' AND t.typname = 'taskkind'
+    ) AS has_taskkind_enum,
+    EXISTS (
+        SELECT 1
+        FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public' AND t.typname = 'errorcategory'
+    ) AS has_errorcategory_enum
+"""
+
 
 def _normalize_error_category(error_category: Optional[str]) -> Optional[str]:
     if error_category is None:
@@ -165,6 +197,7 @@ class RadarQueueManager:
                     max_size=self.pool_max_size,
                 )
                 logger.info("Connected to Radar frontier database")
+                await self.preflight_schema()
 
                 if self.max_pages is not None:
                     async with self.pool.acquire() as conn:
@@ -178,6 +211,67 @@ class RadarQueueManager:
                     await self.pool.close()
                 self.pool = None
                 raise
+
+    async def preflight_schema(self) -> None:
+        if not self.pool:
+            raise RuntimeError("Radar DB pool not initialized; cannot run schema preflight.")
+
+        max_attempts = max(1, int(os.getenv("QUEUE_SCHEMA_PREFLIGHT_RETRIES", "5")))
+        base_backoff = max(0.0, float(os.getenv("QUEUE_SCHEMA_PREFLIGHT_BACKOFF_BASE_SECONDS", "1.0")))
+
+        for attempt in range(1, max_attempts + 1):
+            async with self.pool.acquire() as conn:
+                row = await conn.fetchrow(SCHEMA_PREFLIGHT_QUERY)
+
+            missing_dependencies = self._resolve_missing_schema_dependencies(row)
+            if not missing_dependencies:
+                logger.info("Radar schema preflight passed.")
+                return
+
+            logger.error(
+                "Radar schema preflight failed (attempt {}/{}). Missing dependencies: {}",
+                attempt,
+                max_attempts,
+                ", ".join(missing_dependencies),
+            )
+
+            if attempt >= max_attempts:
+                raise RuntimeError(
+                    "Radar queue schema is not ready. Missing dependencies: "
+                    f"{', '.join(missing_dependencies)}. "
+                    "Run DB migrations that create the required tables/enums, then restart crawler."
+                )
+
+            backoff = base_backoff * (2 ** (attempt - 1))
+            logger.warning(
+                "Retrying schema preflight in {:.1f}s (attempt {}/{}).",
+                backoff,
+                attempt + 1,
+                max_attempts,
+            )
+            await asyncio.sleep(backoff)
+
+    @staticmethod
+    def _resolve_missing_schema_dependencies(row: Optional[asyncpg.Record]) -> list[str]:
+        if row is None:
+            return list(SCHEMA_PREFLIGHT_DEPENDENCIES.values())
+
+        def _has(field: str) -> bool:
+            return bool(row[field]) if field in row else False
+
+        missing: list[str] = []
+        if not _has("has_urls_frontier"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["urls_frontier"])
+        if not _has("has_sources"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["sources"])
+        if not _has("has_frontierstatus_enum"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["frontierstatus"])
+        if not _has("has_taskkind_enum"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["taskkind"])
+        if not _has("has_errorcategory_enum"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["errorcategory"])
+
+        return missing
 
     async def close(self) -> None:
         if self.pool:

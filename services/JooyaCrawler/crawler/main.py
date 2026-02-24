@@ -132,6 +132,9 @@ async def main() -> None:
 
     await queue.warmup()
 
+    # Startup gate: workers should only launch when frontier schema is fully ready.
+    await queue.preflight_schema()
+
     source_bootstrapper = SourceFrontierBootstrapper(queue)
     await source_bootstrapper.enqueue_active_source_seeds()
 
