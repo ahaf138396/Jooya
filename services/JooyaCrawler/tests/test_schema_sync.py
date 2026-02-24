@@ -12,6 +12,10 @@ def test_page_metadata_schema_contains_decision_columns() -> None:
     assert "content_quality character varying(8)" in schema_sql
     assert "unique_word_ratio_norm double precision" in schema_sql
     assert "skip_indexing boolean DEFAULT false NOT NULL" in schema_sql
+    assert "near_dup_fingerprint character varying(16)" in schema_sql
+    assert "near_dup_score double precision" in schema_sql
+    assert "chk_page_metadata_near_dup_fields" in schema_sql
+    assert "uq_page_metadata_hash_text_active" in schema_sql
 
 
 def test_frontier_schema_uses_global_dedupe_and_source_attribution_table() -> None:

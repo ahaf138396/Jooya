@@ -43,3 +43,13 @@ def test_limits_can_be_enabled_via_environment(monkeypatch):
 
     assert config.max_depth == 4
     assert config.max_pages == 250
+
+
+def test_near_dup_threshold_from_config_and_env(monkeypatch):
+    monkeypatch.delenv("NEAR_DUP_THRESHOLD", raising=False)
+    config = load_config()
+    assert config.near_dup_threshold == 0.92
+
+    monkeypatch.setenv("NEAR_DUP_THRESHOLD", "0.85")
+    config = load_config()
+    assert config.near_dup_threshold == 0.85

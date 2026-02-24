@@ -53,6 +53,8 @@ class _DummyMongo:
 
 
 class _DummyRobots:
+    fail_mode = worker_module.RobotsFailMode.ALLOW
+
     async def is_allowed(self, url):
         return True
 
@@ -303,10 +305,11 @@ async def test_process_url_persists_outbound_links_with_bulk_create(monkeypatch)
         ("https://example.com/contact", 0, 1),
     ]
     parsed_payload = worker.mongo.saved_parsed_payloads[-1]
-    assert parsed_payload["kwargs"]["metadata"] == {
-        "quality_confidence": 0.92,
-        "extraction_method": "heuristic|sentence_rule",
-    }
+    metadata = parsed_payload["kwargs"]["metadata"]
+    assert metadata["quality_confidence"] == 0.92
+    assert metadata["extraction_method"] == "heuristic|sentence_rule"
+    assert metadata["is_exact_duplicate"] is False
+    assert metadata["duplicate_of_page_id"] is None
 
 
 @pytest.mark.anyio
@@ -404,3 +407,86 @@ async def test_process_url_fallbacks_when_anchor_text_column_missing(monkeypatch
     assert len(captured["values"]) == 2
     assert captured["values"][0][0] == "https://example.com/about"
     assert captured["values"][0][3] == 1
+
+
+@pytest.mark.anyio
+async def test_process_url_marks_duplicate_with_canonical_reference(monkeypatch):
+    queue = _DummyQueue()
+    mongo = _DummyMongo()
+    worker = Worker(queue=queue, mongo=mongo, worker_id=9)
+    worker.robots_handler = _DummyRobots()
+
+    async def _fake_fetch(url):
+        return FetchResult(status_code=200, content="<html><body>same</body></html>", skipped=False)
+
+    worker._fetch = _fake_fetch
+
+    extraction_result = ExtractionResult(
+        title="Duplicate",
+        text="same text",
+        links=[],
+        canonical="https://example.com/post",
+        html_length=100,
+        text_length=9,
+        meta_description="",
+        link_density=0.1,
+        list_stats=(0, 0.0),
+    )
+
+    dummy_loop = _DummyLoop([extraction_result])
+    monkeypatch.setattr(worker_module.asyncio, "get_running_loop", lambda: dummy_loop)
+    monkeypatch.setattr(worker_module, "build_quality_features", lambda result, url: {
+        "word_count": 2,
+        "longest_block": 8,
+        "link_density": 0.1,
+        "short_word_ratio": 0.2,
+        "repetition_penalty": 0.1,
+        "unique_word_ratio": 0.8,
+    })
+    monkeypatch.setattr(worker_module, "make_page_decision", lambda features: {
+        "content_quality": "A",
+        "content_score": 95,
+        "skip_indexing": False,
+    })
+
+    async def _fake_exact_duplicate(**kwargs):
+        return 44
+
+    async def _fake_near_duplicate(**kwargs):
+        return None
+
+    monkeypatch.setattr(worker, "_find_exact_duplicate_page_id", _fake_exact_duplicate)
+    monkeypatch.setattr(worker, "_find_near_duplicate", _fake_near_duplicate)
+
+    @asynccontextmanager
+    async def _fake_transaction():
+        yield object()
+
+    monkeypatch.setattr(worker_module, "in_transaction", _fake_transaction)
+
+    page = _DummyPage(url="https://example.com/post")
+
+    async def _fake_update_or_create(url, defaults, using_db):
+        return page, True
+
+    captured_metadata = {}
+
+    async def _fake_metadata_update_or_create(page, defaults, using_db):
+        captured_metadata.update(defaults)
+        return defaults, True
+
+    monkeypatch.setattr(worker_module.CrawledPage, "update_or_create", _fake_update_or_create)
+    monkeypatch.setattr(worker_module.PageMetadata, "update_or_create", _fake_metadata_update_or_create)
+    async def _fake_page_decision_update_or_create(*args, **kwargs):
+        return {}, True
+
+    monkeypatch.setattr(worker_module.PageDecision, "update_or_create", _fake_page_decision_update_or_create)
+
+    task = FrontierTask(id=1, url="https://example.com/post", source_id=0, depth=0, priority=1)
+    await worker.process_url(task)
+
+    payload = mongo.saved_parsed_payloads[0]["args"]
+    assert payload[1] == ""
+    assert captured_metadata["skip_indexing"] is True
+    assert captured_metadata["is_exact_duplicate"] is True
+    assert captured_metadata["duplicate_of_page_id"] == 44

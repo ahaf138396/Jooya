@@ -38,6 +38,7 @@ class Config(BaseSettings):
     cuda_visible_devices: Optional[str] = None
     language_purity_min_confidence: float = 0.35
     language_policy_mode: str = "downgrade"
+    near_dup_threshold: float = 0.92
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -262,6 +263,16 @@ def load_config() -> Config:
         or "downgrade"
     ).strip().lower()
 
+    near_dup_threshold = crawler_settings.get("near_dup_threshold", 0.92)
+    near_dup_threshold_env = os.getenv("NEAR_DUP_THRESHOLD")
+    if near_dup_threshold_env is not None:
+        try:
+            near_dup_threshold = float(near_dup_threshold_env)
+        except ValueError:
+            logger.warning(
+                f"Ignoring invalid NEAR_DUP_THRESHOLD value '{near_dup_threshold_env}'; using config/default threshold."
+            )
+
     return Config(
         redis_url=redis_url,
         postgres_url=postgres_url,
@@ -286,6 +297,7 @@ def load_config() -> Config:
         cuda_visible_devices=cuda_visible_devices,
         language_purity_min_confidence=max(0.0, min(1.0, language_purity_min_confidence)),
         language_policy_mode=language_policy_mode,
+        near_dup_threshold=max(0.0, min(1.0, near_dup_threshold)),
         **{k: v for k, v in file_data.items() if k != "crawler"},
     )
 

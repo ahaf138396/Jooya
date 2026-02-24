@@ -221,6 +221,14 @@ ALTER TABLE IF EXISTS public.page_metadata
 ALTER TABLE IF EXISTS public.page_metadata
     ADD CONSTRAINT page_metadata_page_id_fkey FOREIGN KEY (page_id) REFERENCES public.crawled_pages(id) ON DELETE CASCADE;
 
+ALTER TABLE IF EXISTS public.page_metadata
+    DROP CONSTRAINT IF EXISTS chk_page_metadata_near_dup_fields;
+ALTER TABLE IF EXISTS public.page_metadata
+    ADD CONSTRAINT chk_page_metadata_near_dup_fields CHECK (
+        (is_near_duplicate = false)
+        OR (near_dup_fingerprint IS NOT NULL AND near_dup_score IS NOT NULL)
+    );
+
 ALTER TABLE IF EXISTS public.page_decisions
     DROP CONSTRAINT IF EXISTS page_decisions_page_id_fkey;
 ALTER TABLE IF EXISTS public.page_decisions
@@ -260,6 +268,9 @@ CREATE INDEX IF NOT EXISTS idx_page_decisions_version ON public.page_decisions U
 CREATE INDEX IF NOT EXISTS idx_page_metadata_document_kind_detected ON public.page_metadata USING btree (document_kind_detected);
 CREATE INDEX IF NOT EXISTS idx_page_metadata_is_feed_detected_by_content ON public.page_metadata USING btree (is_feed_detected_by_content);
 CREATE INDEX IF NOT EXISTS idx_page_metadata_is_feed_hint_by_url ON public.page_metadata USING btree (is_feed_hint_by_url);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_page_metadata_hash_text_active
+    ON public.page_metadata USING btree (hash_text)
+    WHERE ((skip_indexing = false) AND (hash_text IS NOT NULL));
 CREATE INDEX IF NOT EXISTS idx_page_metadata_hash_text_hash_html ON public.page_metadata USING btree (hash_text, hash_html);
 CREATE INDEX IF NOT EXISTS idx_page_metadata_extraction_method ON public.page_metadata USING btree (extraction_method);
 CREATE INDEX IF NOT EXISTS idx_page_metadata_canonical_url ON public.page_metadata USING btree (canonical_url);
