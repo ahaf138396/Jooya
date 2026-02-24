@@ -438,6 +438,15 @@ CREATE TABLE public.page_metadata (
 
 COMMENT ON TABLE public.page_metadata IS 'متادیتا و مشخصات تحلیلی صفحات.';
 
+ALTER TABLE ONLY public.page_metadata
+    ADD COLUMN IF NOT EXISTS near_dup_fingerprint character varying(16),
+    ADD COLUMN IF NOT EXISTS page_domain character varying(255),
+    ADD COLUMN IF NOT EXISTS source_id integer,
+    ADD COLUMN IF NOT EXISTS is_exact_duplicate boolean DEFAULT false NOT NULL,
+    ADD COLUMN IF NOT EXISTS is_near_duplicate boolean DEFAULT false NOT NULL,
+    ADD COLUMN IF NOT EXISTS duplicate_of_page_id integer,
+    ADD COLUMN IF NOT EXISTS near_dup_score double precision;
+
 
 --
 -- Name: page_metadata_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -776,6 +785,9 @@ ALTER TABLE ONLY public.page_metadata
 
 
 --
+ALTER TABLE ONLY public.page_metadata
+    ADD CONSTRAINT chk_page_metadata_near_dup_fields CHECK (((is_near_duplicate = false) OR ((near_dup_fingerprint IS NOT NULL) AND (near_dup_score IS NOT NULL))));
+
 -- Name: page_metadata page_metadata_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1062,6 +1074,21 @@ CREATE INDEX page_metadata_hash_text_idx ON public.page_metadata USING btree (ha
 --
 
 CREATE INDEX page_metadata_skip_indexing_idx ON public.page_metadata USING btree (skip_indexing);
+
+-- Name: uq_page_metadata_hash_text_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_page_metadata_hash_text_active ON public.page_metadata USING btree (hash_text) WHERE ((skip_indexing = false) AND (hash_text IS NOT NULL));
+
+-- Name: idx_page_metadata_near_dup_fingerprint; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_page_metadata_near_dup_fingerprint ON public.page_metadata USING btree (near_dup_fingerprint);
+
+-- Name: idx_page_metadata_duplicate_of_page_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_page_metadata_duplicate_of_page_id ON public.page_metadata USING btree (duplicate_of_page_id);
 
 
 --

@@ -18,3 +18,4 @@ crawler:
   cuda_visible_devices: null
   language_purity_min_confidence: 0.35
   language_policy_mode: "downgrade"
+  near_dup_threshold: 0.92

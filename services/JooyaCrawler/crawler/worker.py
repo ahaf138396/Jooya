@@ -131,7 +131,7 @@ DOMAIN_FP_REPEAT_THRESHOLD = int(os.getenv("DOMAIN_FP_REPEAT_THRESHOLD", "4"))
 DOMAIN_FP_MIN_TEXT_LENGTH = int(os.getenv("DOMAIN_FP_MIN_TEXT_LENGTH", "120"))
 DUPLICATE_RECENT_WINDOW = int(os.getenv("DUPLICATE_RECENT_WINDOW", "80"))
 NEAR_DUP_RECENT_WINDOW = int(os.getenv("NEAR_DUP_RECENT_WINDOW", "40"))
-NEAR_DUP_THRESHOLD = float(os.getenv("NEAR_DUP_THRESHOLD", "0.92"))
+DEFAULT_NEAR_DUP_THRESHOLD = 0.92
 
 
 FEED_HINT_PATH_SEGMENTS = ("/feed", "/feeds", "/rss", "/atom", "/sitemap")
@@ -270,6 +270,7 @@ class Worker:
         self.inference_max_concurrency = max(1, config.inference_max_concurrency or 1)
         self.language_purity_min_confidence = max(0.0, min(1.0, float(config.language_purity_min_confidence or 0.35)))
         self.language_policy_mode = (config.language_policy_mode or "downgrade").strip().lower()
+        self.near_dup_threshold = max(0.0, min(1.0, float(config.near_dup_threshold or DEFAULT_NEAR_DUP_THRESHOLD)))
 
         if config.cuda_visible_devices:
             os.environ["CUDA_VISIBLE_DEVICES"] = config.cuda_visible_devices
@@ -738,13 +739,17 @@ class Worker:
             query = PageMetadata.filter(hash_text=hash_text, page_domain=domain).exclude(page__url=current_url)
             if source_id is not None:
                 query = query.filter(source_id=source_id)
-            query = query.order_by("-id").limit(DUPLICATE_RECENT_WINDOW).prefetch_related("page")
+            query = query.order_by("id").limit(DUPLICATE_RECENT_WINDOW).prefetch_related("page")
             matches = await query
         except (ConfigurationError, OperationalError):
             return None
 
         if not matches:
             return None
+
+        for match in matches:
+            if not match.is_exact_duplicate and not match.duplicate_of_page_id and not match.skip_indexing:
+                return match.page_id
         return matches[0].page_id
 
     async def _find_near_duplicate(self, *, fingerprint: int, domain: str, source_id: Optional[int], current_url: str):
@@ -767,7 +772,7 @@ class Worker:
                 continue
 
             score = simhash_similarity(fingerprint, candidate_fp)
-            if score >= NEAR_DUP_THRESHOLD and (best_match is None or score > best_match[1]):
+            if score >= self.near_dup_threshold and (best_match is None or score > best_match[1]):
                 best_match = (candidate.page_id, score)
 
         return best_match
