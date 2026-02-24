@@ -245,6 +245,20 @@ PostgreSQL: Verified 2 tables
 
 ---
 
+
+## 🧭 MongoDB Index Audit & Cleanup
+
+برای حذف ایندکس‌های تکراری، تثبیت canonical URL index و گرفتن inventory از query pattern واقعی، از اسکریپت زیر استفاده کنید:
+
+```bash
+python scripts/mongo_index_audit.py   --mongo-uri mongodb://localhost:27017   --db jooyacrawlerdb   --collection pages   --report mongo_index_audit_report.json
+```
+
+- پیش‌فرض اسکریپت **dry-run** است.
+- برای اعمال واقعی تغییرات، `--apply` را اضافه کنید.
+- اگر واقعاً تاریخچه per-url می‌خواهید، `--url-history` را اضافه کنید تا canonical index برابر `unique(url, fetched_at)` شود.
+- گزارش خروجی شامل before/after index size، drop/create plan و inventory از `system.profile` است (در صورت فعال بودن profiler).
+
 ## به‌روزرسانی schema snapshot
 
 برای یکسان‌سازی خروجی schema بین توسعه‌دهنده‌ها و CI، از اسکریپت زیر استفاده کنید:
