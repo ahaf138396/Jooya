@@ -8,8 +8,26 @@ Minimal Radar service for Jooya search engine. Implements FastAPI application wi
 uvicorn radar.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+## Env موردنیاز
+
+| Variable | Required | توضیح |
+| --- | --- | --- |
+| `APP_HOST` | خیر | آدرس bind سرویس Radar (پیش‌فرض `0.0.0.0`). |
+| `APP_PORT` | خیر | پورت اجرای API (پیش‌فرض `8000`). |
+| `DATABASE_URL` | بله* | DSN پایگاه‌داده؛ اگر `RADAR_DATABASE_URL` ست باشد می‌تواند خالی بماند. |
+| `RADAR_DATABASE_URL` | بله* | DSN مخصوص Radar؛ در صورت وجود، روی `DATABASE_URL` اولویت دارد. |
+| `LOG_LEVEL` | خیر | سطح لاگ سرویس. |
+
+> `*` حداقل یکی از `DATABASE_URL` یا `RADAR_DATABASE_URL` باید مقدار داشته باشد.
+
 ## Workers
 
 - `python -m radar.workers.scheduler_worker`
 - `python -m radar.workers.robots_worker`
 - `python -m radar.workers.stats_worker`
+
+## Static check
+
+```bash
+python core/checks/check_radar_env_alignment.py
+```

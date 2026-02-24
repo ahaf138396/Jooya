@@ -24,6 +24,12 @@ origin).
 To embed the UI into an existing Vite shell instead, copy the `src/` folder plus the root configs (`tailwind.config.cjs`,
 `postcss.config.cjs`, `tsconfig.json`, `tsconfig.node.json`, and `vite.config.ts`).
 
+## Env موردنیاز
+
+| Variable | Required | توضیح |
+| --- | --- | --- |
+| `VITE_BASE_URL` | بله (در deploy) | آدرس Radar backend برای proxy یا فراخوانی API. در Compose برابر `http://radar:8000` است. |
+
 ## Production build
 ```bash
 npm run build
