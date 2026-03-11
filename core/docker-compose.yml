@@ -44,8 +44,14 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
-      APP_HOST: ${APP_HOST}
-      APP_PORT: ${APP_PORT}
+      APP_HOST: ${radar}
+      APP_PORT: ${RADAR_PORT}
+      POSTGRES_URL: ${RADAR_DATABASE_URL}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      RADAR_HOST: ${RADAR_HOST}
+      RADAR_PORT: ${RADAR_PORT}
       LOG_LEVEL: INFO
     networks:
       - backend_net
@@ -58,11 +64,11 @@ services:
     build:
       context: ../services/jooya_radar_ui/
       args:
-        VITE_BASE_URL: ""
+        VITE_BASE_URL: ${RADAR_API_URL}
     container_name: jooya_radar_panel
     restart: unless-stopped
     environment:
-      VITE_BASE_URL: ""
+      VITE_BASE_URL: ${RADAR_API_URL}
     ports:
       - "8002:4173"
     networks:
@@ -120,34 +126,34 @@ services:
   # -----------------------------
   # Crawler Service
   # -----------------------------
-  crawler:
-    build:
-      context: ../services/JooyaCrawler/
-    container_name: jooya_crawler
-    restart: unless-stopped
-    environment:
+  #crawler:
+  #  build:
+  #    context: ../services/JooyaCrawler/
+  #  container_name: jooya_crawler
+  #  restart: unless-stopped
+  #  environment:
 
-      POSTGRES_HOST: ${POSTGRES_HOST}
-      POSTGRES_PORT: ${POSTGRES_PORT}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_URL: ${POSTGRES_URL}
+  #    POSTGRES_HOST: ${POSTGRES_HOST}
+  #    POSTGRES_PORT: ${POSTGRES_PORT}
+  #    POSTGRES_USER: ${POSTGRES_USER}
+  #    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  #    POSTGRES_DB: ${POSTGRES_DB}
+  #    POSTGRES_URL: ${POSTGRES_URL}
 
-      DATABASE_URL: ${DATABASE_URL}
+  #    DATABASE_URL: ${DATABASE_URL}
 
-      RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
+  #    RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
 
-      MONGO_URL: ${MONGO_URL}
+  #    MONGO_URL: ${MONGO_URL}
 
-      WORKERS: ${WORKERS}
+  #   WORKERS: ${WORKERS}
 
-      DEPTH: ${MAX_DEPTH}
+  #    DEPTH: ${MAX_DEPTH}
 
-      CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
+  #   CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
 
-    networks:
-      - backend_net
+  #  networks:
+  #    - backend_net
 
   prometheus:
     image: prom/prometheus:v2.51.2
