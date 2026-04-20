@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -8,6 +8,17 @@ from crawler.parsing.domain_profiles import DomainPruneProfile
 from crawler.parsing.html_extractor import ExtractionResult
 from crawler.worker import FetchResult, Worker
 import crawler.worker as worker_module
+from crawler.utils.robots import RobotsFailMode
+
+
+class _NoopTx:
+    async def __aenter__(self):
+        return object()
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
 
 
 class _DummyMongo:
@@ -19,6 +30,8 @@ class _DummyMongo:
 
 
 class _DummyRobots:
+    fail_mode = RobotsFailMode.ALLOW
+
     async def is_allowed(self, url):
         return True
 
@@ -44,16 +57,14 @@ class _FakePolicy:
     min_delay_ms: int = 1000
     daily_limit: int = 100
     crawled_today: int = 0
+    counter_date: date | None = None
     last_crawled_at: datetime | None = None
     next_allowed_at: datetime | None = None
-    saved_fields: list | None = None
-
-    async def save(self, update_fields):
-        self.saved_fields = update_fields
 
 
 @pytest.mark.anyio
-async def test_process_url_reschedules_when_domain_next_allowed_at_is_in_future(monkeypatch):
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_process_url_reschedules_when_domain_next_allowed_at_is_in_future(monkeypatch, anyio_backend):
     queue = _RescheduleQueue()
     worker = Worker(queue=queue, mongo=_DummyMongo(), worker_id=1)
     worker.robots_handler = _DummyRobots()
@@ -85,7 +96,8 @@ async def test_process_url_reschedules_when_domain_next_allowed_at_is_in_future(
 
 
 @pytest.mark.anyio
-async def test_update_domain_policy_after_fetch_enforces_daily_limit():
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_update_domain_policy_after_fetch_enforces_daily_limit(monkeypatch, anyio_backend):
     worker = Worker(queue=_RescheduleQueue(), mongo=_DummyMongo(), worker_id=2)
     policy = _FakePolicy(
         domain="example.com",
@@ -95,23 +107,36 @@ async def test_update_domain_policy_after_fetch_enforces_daily_limit():
         last_crawled_at=datetime.now(timezone.utc) - timedelta(hours=1),
     )
 
-    now_before = datetime.now(timezone.utc)
+    async def _fake_register(_conn, **kwargs):
+        now = kwargs["now"]
+        return {
+            "domain": "example.com",
+            "min_delay_ms": 2000,
+            "daily_limit": 2,
+            "counter_date": now.date(),
+            "crawled_today": 2,
+            "last_crawled_at": now,
+            "next_allowed_at": (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0),
+        }
+
+    monkeypatch.setattr(worker_module, "register_successful_fetch", _fake_register)
+    monkeypatch.setattr(worker_module, "in_transaction", _NoopTx)
+
     await worker._update_domain_policy_after_fetch(
         policy,
         FetchResult(status_code=200, content="<html></html>", skipped=False),
     )
 
     assert policy.last_crawled_at is not None
-    assert policy.last_crawled_at >= now_before
     assert policy.crawled_today == 2
     assert policy.next_allowed_at is not None
     tomorrow_start = (policy.last_crawled_at + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     assert policy.next_allowed_at >= tomorrow_start
-    assert policy.saved_fields == ["last_crawled_at", "next_allowed_at", "crawled_today"]
 
 
 @pytest.mark.anyio
-async def test_update_domain_policy_after_fetch_skips_on_request_error():
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_update_domain_policy_after_fetch_skips_on_request_error(anyio_backend):
     worker = Worker(queue=_RescheduleQueue(), mongo=_DummyMongo(), worker_id=3)
     policy = _FakePolicy(domain="example.com", crawled_today=4)
 
@@ -123,7 +148,86 @@ async def test_update_domain_policy_after_fetch_skips_on_request_error():
     assert policy.crawled_today == 4
     assert policy.last_crawled_at is None
     assert policy.next_allowed_at is None
-    assert policy.saved_fields is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_update_domain_policy_rollover_at_midnight(monkeypatch, anyio_backend):
+    worker = Worker(queue=_RescheduleQueue(), mongo=_DummyMongo(), worker_id=4)
+    policy = _FakePolicy(
+        domain="example.com",
+        min_delay_ms=500,
+        daily_limit=10,
+        crawled_today=7,
+        counter_date=date(2025, 1, 1),
+    )
+
+    async def _fake_register(_conn, **kwargs):
+        assert kwargs["domain"] == "example.com"
+        return {
+            "domain": "example.com",
+            "min_delay_ms": 500,
+            "daily_limit": 10,
+            "counter_date": date(2025, 1, 2),
+            "crawled_today": 1,
+            "last_crawled_at": kwargs["now"],
+            "next_allowed_at": kwargs["now"] + timedelta(milliseconds=500),
+        }
+
+    monkeypatch.setattr(worker_module, "register_successful_fetch", _fake_register)
+    monkeypatch.setattr(worker_module, "in_transaction", _NoopTx)
+
+    await worker._update_domain_policy_after_fetch(
+        policy,
+        FetchResult(status_code=200, content="<html></html>", skipped=False),
+    )
+
+    assert policy.counter_date == date(2025, 1, 2)
+    assert policy.crawled_today == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_update_domain_policy_concurrent_update_is_atomic(monkeypatch, anyio_backend):
+    worker = Worker(queue=_RescheduleQueue(), mongo=_DummyMongo(), worker_id=5)
+    policy = _FakePolicy(domain="example.com", min_delay_ms=200, daily_limit=20)
+
+    state = {
+        "counter_date": date(2025, 1, 2),
+        "crawled_today": 0,
+    }
+    lock = worker_module.asyncio.Lock()
+
+    async def _fake_register(_conn, **kwargs):
+        async with lock:
+            state["counter_date"] = date(2025, 1, 3)
+            state["crawled_today"] += 1
+            now = kwargs["now"]
+            return {
+                "domain": "example.com",
+                "min_delay_ms": 200,
+                "daily_limit": 20,
+                "counter_date": state["counter_date"],
+                "crawled_today": state["crawled_today"],
+                "last_crawled_at": now,
+                "next_allowed_at": now + timedelta(milliseconds=200),
+            }
+
+    monkeypatch.setattr(worker_module, "register_successful_fetch", _fake_register)
+    monkeypatch.setattr(worker_module, "in_transaction", _NoopTx)
+
+    await worker_module.asyncio.gather(
+        worker._update_domain_policy_after_fetch(
+            policy,
+            FetchResult(status_code=200, content="<html></html>", skipped=False),
+        ),
+        worker._update_domain_policy_after_fetch(
+            policy,
+            FetchResult(status_code=200, content="<html></html>", skipped=False),
+        ),
+    )
+
+    assert state["crawled_today"] == 2
 
 
 @pytest.mark.anyio

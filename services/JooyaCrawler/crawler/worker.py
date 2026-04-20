@@ -43,6 +43,7 @@ from crawler.storage.models.outbound_link_model import OutboundLink
 from crawler.storage.models.page_metadata_model import PageMetadata
 from crawler.storage.models.crawl_error_log_model import CrawlErrorLog
 from crawler.storage.models.domain_crawl_policy_model import DomainCrawlPolicy
+from crawler.storage.postgres.domain_policy_repo import register_successful_fetch
 
 # Metrics
 from crawler.monitoring.metrics_server import (
@@ -672,24 +673,19 @@ class Worker:
             return
 
         now = datetime.now(timezone.utc)
-        last_crawled = policy.last_crawled_at
-        if last_crawled and last_crawled.tzinfo is None:
-            last_crawled = last_crawled.replace(tzinfo=timezone.utc)
+        async with in_transaction() as conn:
+            updated_policy = await register_successful_fetch(
+                conn,
+                domain=policy.domain,
+                min_delay_ms=policy.min_delay_ms,
+                daily_limit=policy.daily_limit,
+                now=now,
+            )
 
-        if not last_crawled or last_crawled.date() != now.date():
-            policy.crawled_today = 0
-
-        policy.crawled_today += 1
-        policy.last_crawled_at = now
-
-        next_allowed = now + timedelta(milliseconds=max(policy.min_delay_ms, 0))
-        if policy.crawled_today >= max(policy.daily_limit, 0):
-            tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-            if next_allowed < tomorrow:
-                next_allowed = tomorrow
-
-        policy.next_allowed_at = next_allowed
-        await policy.save(update_fields=["last_crawled_at", "next_allowed_at", "crawled_today"])
+        policy.last_crawled_at = updated_policy["last_crawled_at"]
+        policy.next_allowed_at = updated_policy["next_allowed_at"]
+        policy.crawled_today = updated_policy["crawled_today"]
+        policy.counter_date = updated_policy["counter_date"]
 
     async def _persist_outbound_links(self, conn, outbound_link_rows: list[OutboundLink]) -> None:
         if not outbound_link_rows:

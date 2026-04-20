@@ -1,3 +1,5 @@
+from datetime import date
+
 from tortoise import fields, models
 
 
@@ -18,6 +20,7 @@ class DomainCrawlPolicy(models.Model):
 
     daily_limit = fields.IntField(default=10000)
     crawled_today = fields.IntField(default=0)
+    counter_date = fields.DateField(default=date.today)
 
     class Meta:
         table = "domain_crawl_policy"
