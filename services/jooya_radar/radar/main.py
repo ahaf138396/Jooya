@@ -5,6 +5,7 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -29,7 +30,18 @@ def _build_error_response_payload(
         message=message,
         detail=detail,
         trace_id=trace_id,
-    ).model_dump(exclude_none=True)
+    ).model_dump()
+
+
+def _get_trace_id(request: Request) -> str | None:
+    return request.headers.get("x-request-id") or request.headers.get("x-correlation-id")
+
+
+def _map_value_error_code(exc: ValueError) -> str:
+    text = str(exc).lower()
+    if "validation" in text:
+        return "validation_error"
+    return "invalid_input"
 
 
 def _coerce_http_exception_payload(exc: HTTPException) -> dict[str, Any]:
@@ -99,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
         payload = _coerce_http_exception_payload(exc)
+        payload["trace_id"] = payload.get("trace_id") or _get_trace_id(request)
         logger.warning(
             "Handled HTTPException",
             extra={
@@ -110,16 +123,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return JSONResponse(status_code=exc.status_code, content=payload)
 
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        payload = _build_error_response_payload(
+            error_code="validation_error",
+            message="Request validation failed.",
+            detail=exc.errors(),
+            trace_id=_get_trace_id(request),
+        )
+        return JSONResponse(status_code=422, content=payload)
+
     @app.exception_handler(ValueError)
     async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
+        error_code = _map_value_error_code(exc)
         logger.info(
             "Mapped ValueError to 400",
-            extra={"path": request.url.path, "method": request.method},
+            extra={"path": request.url.path, "method": request.method, "error_code": error_code},
         )
         payload = _build_error_response_payload(
-            error_code="bad_request",
+            error_code=error_code,
             message="Invalid input.",
             detail=str(exc),
+            trace_id=_get_trace_id(request),
         )
         return JSONResponse(status_code=400, content=payload)
 
@@ -132,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payload = _build_error_response_payload(
             error_code="internal_server_error",
             message="An unexpected error occurred.",
+            trace_id=_get_trace_id(request),
         )
         return JSONResponse(status_code=500, content=payload)
 
