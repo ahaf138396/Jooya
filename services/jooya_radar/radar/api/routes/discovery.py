@@ -16,7 +16,7 @@ from radar.utils.urls import get_host, normalize_url
 router = APIRouter(prefix="/discovery", tags=["discovery"])
 
 
-@router.post("/{source_id}/sitemap/refresh", response_model=schemas.DiscoveryRefreshResponse, responses=with_not_found())
+@router.post("/{source_id}/sitemap/refresh", response_model=schemas.OperationResponse, responses=with_not_found())
 def refresh_sitemap(
     source_id: int,
     discovery: DiscoveryService = Depends(get_discovery_service),
@@ -46,13 +46,13 @@ def refresh_sitemap(
             scheduled_for=None,
         )
         count += 1
-    return schemas.DiscoveryRefreshResponse(discovered=len(urls), scheduled=count)
+    return schemas.OperationResponse(count=count, source_id=source_id, operation="refresh_sitemap")
 
 
-@router.post("/{source_id}/seed/refresh", response_model=schemas.ScheduledCountResponse, responses=ERROR_RESPONSES)
+@router.post("/{source_id}/seed/refresh", response_model=schemas.OperationResponse, responses=ERROR_RESPONSES)
 def refresh_seeds(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
     scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
-    return schemas.ScheduledCountResponse(scheduled=scheduled)
+    return schemas.OperationResponse(count=scheduled, source_id=source_id, operation="refresh_seed")
 
 
 @router.post("/validate-url", response_model=schemas.ValidationResponse, responses=ERROR_RESPONSES)

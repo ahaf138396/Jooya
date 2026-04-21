@@ -36,19 +36,62 @@
 - `PATCH /sources/{source_id}` → `SourceRead`
 - `POST /sources/{source_id}/enable` → `SourceRead`
 - `POST /sources/{source_id}/disable` → `SourceRead`
-- `POST /sources/{source_id}/reschedule-seeds` → `ScheduledCountResponse`
+- `POST /sources/{source_id}/reschedule-seeds` → `OperationResponse`
 - `GET /sources/{source_id}/stats` → `StatsRead`
 
 ## Discovery
 
-- `POST /discovery/{source_id}/sitemap/refresh` → `DiscoveryRefreshResponse`
-- `POST /discovery/{source_id}/seed/refresh` → `ScheduledCountResponse`
+- `POST /discovery/{source_id}/sitemap/refresh` → `OperationResponse`
+- `POST /discovery/{source_id}/seed/refresh` → `OperationResponse`
 - `POST /discovery/validate-url` → `ValidationResponse`
 
 ## Scheduler
 
 - `POST /scheduler/run-once` → `SchedulerRunResponse`
-- `POST /scheduler/source/{source_id}/force-recrawl` → `ScheduledCountResponse`
+- `POST /scheduler/source/{source_id}/force-recrawl` → `OperationResponse`
+
+
+### نمونه پاسخ operationها (`OperationResponse`)
+
+- `reschedule-seeds`
+```json
+{
+  "count": 3,
+  "source_id": 12,
+  "operation": "reschedule_seeds",
+  "status": "ok"
+}
+```
+
+- `seed/refresh`
+```json
+{
+  "count": 3,
+  "source_id": 12,
+  "operation": "refresh_seed",
+  "status": "ok"
+}
+```
+
+- `sitemap/refresh`
+```json
+{
+  "count": 42,
+  "source_id": 12,
+  "operation": "refresh_sitemap",
+  "status": "ok"
+}
+```
+
+- `force-recrawl`
+```json
+{
+  "count": 2,
+  "source_id": 12,
+  "operation": "force_recrawl",
+  "status": "ok"
+}
+```
 
 ## Stats
 

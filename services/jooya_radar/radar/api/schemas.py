@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, field_validator
 
@@ -145,6 +145,17 @@ class SchedulerRunResponse(BaseModel):
 
 class ScheduledCountResponse(BaseModel):
     scheduled: int = Field(..., ge=0, description="Number of scheduled URLs.")
+
+
+class OperationResponse(BaseModel):
+    count: int = Field(..., ge=0, description="Number of affected URLs/items.")
+    source_id: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Optional source identifier for scoped operations.",
+    )
+    operation: str = Field(..., min_length=1, description="Stable operation name.")
+    status: Literal["ok"] = Field(default="ok", description="Operation status.")
 
 
 class DiscoveryRefreshResponse(BaseModel):
