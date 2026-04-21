@@ -1,10 +1,11 @@
 """FastAPI application entrypoint for Radar."""
 from __future__ import annotations
 
-import logging
 import time
+from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from radar.api import schemas
@@ -13,6 +14,41 @@ from radar.config import Settings, get_settings
 from radar.logging_config import configure_logging
 
 logger = configure_logging()
+
+
+def _build_error_response_payload(
+    *,
+    error_code: str,
+    message: str,
+    detail: Any = None,
+    trace_id: str | None = None,
+) -> dict[str, Any]:
+    """Create API error payloads conforming to schemas.ErrorResponse."""
+    return schemas.ErrorResponse(
+        error_code=error_code,
+        message=message,
+        detail=detail,
+        trace_id=trace_id,
+    ).model_dump(exclude_none=True)
+
+
+def _coerce_http_exception_payload(exc: HTTPException) -> dict[str, Any]:
+    """Normalize HTTPException.detail into our ErrorResponse contract."""
+    if isinstance(exc.detail, dict):
+        return _build_error_response_payload(
+            error_code=str(exc.detail.get("error_code") or f"http_{exc.status_code}"),
+            message=str(exc.detail.get("message") or str(exc.detail) or "HTTP error"),
+            detail=exc.detail.get("detail"),
+            trace_id=exc.detail.get("trace_id"),
+        )
+
+    detail_text = str(exc.detail) if exc.detail is not None else None
+    return _build_error_response_payload(
+        error_code=f"http_{exc.status_code}",
+        message=detail_text or "HTTP error",
+        detail=None,
+    )
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -59,6 +95,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        payload = _coerce_http_exception_payload(exc)
+        logger.warning(
+            "Handled HTTPException",
+            extra={
+                "path": request.url.path,
+                "method": request.method,
+                "status_code": exc.status_code,
+                "error_code": payload.get("error_code"),
+            },
+        )
+        return JSONResponse(status_code=exc.status_code, content=payload)
+
+    @app.exception_handler(ValueError)
+    async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
+        logger.info(
+            "Mapped ValueError to 400",
+            extra={"path": request.url.path, "method": request.method},
+        )
+        payload = _build_error_response_payload(
+            error_code="bad_request",
+            message="Invalid input.",
+            detail=str(exc),
+        )
+        return JSONResponse(status_code=400, content=payload)
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception(
+            "Unhandled exception",
+            extra={"path": request.url.path, "method": request.method},
+        )
+        payload = _build_error_response_payload(
+            error_code="internal_server_error",
+            message="An unexpected error occurred.",
+        )
+        return JSONResponse(status_code=500, content=payload)
 
     @app.get("/", response_model=schemas.RootResponse)
     def root():
