@@ -75,12 +75,16 @@ class SourceRead(SourceBase):
     }
 
 
-class SourceListResponse(BaseModel):
-    items: list[SourceRead] = Field(..., description="Paginated source entries.")
-    total_count: int = Field(..., ge=0, description="Total matched items.")
+class PaginationMeta(BaseModel):
     page: int = Field(..., gt=0, description="Current page number.")
     page_size: int = Field(..., gt=0, description="Current page size.")
-    total_pages: int = Field(..., ge=0, description="Total number of pages.")
+    total: int = Field(..., ge=0, description="Total matched items.")
+    has_next: bool = Field(..., description="Whether there is a next page.")
+
+
+class SourceListResponse(BaseModel):
+    items: list[SourceRead] = Field(..., description="Paginated source entries.")
+    meta: PaginationMeta = Field(..., description="Pagination metadata.")
 
 
 class FrontierEntry(BaseModel):

@@ -75,6 +75,25 @@ async function handleResponse<T>(response: Response): Promise<T> {
   }
 }
 
+function parseSourceListResponse(payload: unknown): SourceListResponse {
+  const data = (payload ?? {}) as Partial<SourceListResponse> & {
+    total_count?: number;
+    page?: number;
+    page_size?: number;
+  };
+  if (data.meta) return data as SourceListResponse;
+
+  return {
+    items: Array.isArray(data.items) ? data.items : [],
+    meta: {
+      page: data.page ?? 1,
+      page_size: data.page_size ?? 20,
+      total: data.total_count ?? 0,
+      has_next: (data.page ?? 1) * (data.page_size ?? 20) < (data.total_count ?? 0),
+    },
+  };
+}
+
 export async function fetchSources(params?: {
   is_active?: boolean | null;
   kind?: SourceKind | null;
@@ -86,7 +105,8 @@ export async function fetchSources(params?: {
   if (params?.kind) query.set("kind", params.kind);
   if (params?.page) query.set("page", String(params.page));
   if (params?.page_size) query.set("page_size", String(params.page_size));
-  return request<SourceListResponse>(`/api/radar/v1/sources${query.toString() ? `?${query}` : ""}`);
+  const response = await request<unknown>(`/api/radar/v1/sources${query.toString() ? `?${query}` : ""}`);
+  return parseSourceListResponse(response);
 }
 
 export async function createSource(payload: SourceCreate): Promise<SourceRead> {

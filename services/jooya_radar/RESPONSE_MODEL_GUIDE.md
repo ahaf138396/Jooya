@@ -4,6 +4,30 @@
 
 ## 1) قرارداد موفق (`2xx`) برای هر گروه endpoint
 
+### قرارداد یکپارچه Pagination (الزامی برای همه list endpointها)
+
+همه endpointهایی که خروجی لیستی دارند **باید** از الگوی زیر پیروی کنند:
+
+```json
+{
+  "items": [],
+  "meta": {
+    "page": 1,
+    "page_size": 20,
+    "total": 0,
+    "has_next": false
+  }
+}
+```
+
+- `items`: آرایه آیتم‌های صفحه جاری.
+- `meta.page`: شماره صفحه (شروع از 1).
+- `meta.page_size`: اندازه صفحه.
+- `meta.total`: تعداد کل آیتم‌های منطبق.
+- `meta.has_next`: اگر صفحه بعدی وجود داشته باشد `true`.
+
+> قرارداد بالا برای تمام `...ListResponse`ها الزامی است و نباید از فیلدهای pagination پراکنده در ریشه پاسخ استفاده شود.
+
 ## Sources
 
 - `POST /sources` → `SourceRead`
