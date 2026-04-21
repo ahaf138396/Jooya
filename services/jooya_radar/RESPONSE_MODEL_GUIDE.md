@@ -95,7 +95,121 @@
 
 ---
 
-## 3) قواعد نام‌گذاری مدل‌ها
+## 3) Field Rules
+
+قوانین زیر برای تمام schemaها در `radar/api/schemas.py` الزامی است:
+
+- **Nullable فقط با `Optional[...]`:**
+  - nullable بودن هیچ فیلدی با `| None` بدون `Optional` یا با مقدارهای مبهم نشان داده نشود.
+  - برای هر فیلد اختیاری (`Optional`) توضیح کوتاه در `Field(description=...)` ثبت شود.
+- **قیدهای صریح (`Field`) برای انواع مهم:**
+  - همه شناسه‌ها (`id`, `source_id`, ...) باید `Field(..., gt=0)` داشته باشند.
+  - شمارنده‌ها و pagination باید قیدهای صریح مانند `ge=0` / `gt=0` داشته باشند.
+- **URLها باید تایپ‌شده باشند:**
+  - از `HttpUrl` (یا در موارد خاص `AnyUrl`) استفاده شود؛ `str` خام برای URL ممنوع است.
+- **datetime باید timezone-aware و UTC باشد:**
+  - از `AwareDatetime` استفاده شود.
+  - با validator تضمین شود offset برابر `+00:00` باشد.
+- **Enum فقط از enumهای domain:**
+  - فیلدهای enumی فقط باید از enumهای تعریف‌شده استفاده کنند (مثل `SourceKind`, `FrontierStatus`, `ErrorCategory`).
+  - استفاده از `str` آزاد به‌جای enum برای این فیلدها مجاز نیست.
+
+### JSON Examples (Valid / Invalid)
+
+#### SourceRead
+
+✅ معتبر:
+
+```json
+{
+  "id": 12,
+  "name": "Tech News",
+  "kind": "web",
+  "seed_url": "https://example.com",
+  "sitemap_url": "https://example.com/sitemap.xml",
+  "language": "fa",
+  "category": "news",
+  "priority": 10,
+  "crawl_policy": {
+    "max_depth": 3
+  },
+  "is_active": true,
+  "created_at": "2026-04-21T09:30:00+00:00",
+  "updated_at": "2026-04-21T10:00:00+00:00"
+}
+```
+
+❌ نامعتبر (ID غیرمجاز + datetime غیر UTC + URL نامعتبر):
+
+```json
+{
+  "id": 0,
+  "name": "Tech News",
+  "kind": "web",
+  "seed_url": "not-a-url",
+  "is_active": true,
+  "created_at": "2026-04-21T09:30:00",
+  "updated_at": "2026-04-21T10:00:00+03:30"
+}
+```
+
+#### FrontierEntry
+
+✅ معتبر:
+
+```json
+{
+  "id": 2001,
+  "url": "https://example.com/a",
+  "source_id": 12,
+  "depth": 1,
+  "priority": 5,
+  "status": "pending",
+  "error_category": null
+}
+```
+
+❌ نامعتبر (enum خارج از مقدارهای مجاز + source_id غیرمجاز):
+
+```json
+{
+  "id": 2001,
+  "url": "https://example.com/a",
+  "source_id": -1,
+  "depth": 1,
+  "priority": 5,
+  "status": "queued-later",
+  "error_category": "unknown"
+}
+```
+
+#### ValidationResponse
+
+✅ معتبر:
+
+```json
+{
+  "host": "example.com",
+  "source_id": null,
+  "robots_allowed": true,
+  "normalized_url": "https://example.com/path"
+}
+```
+
+❌ نامعتبر (`source_id` nullable نیست اگر مقدار دارد، باید > 0 باشد + URL نامعتبر):
+
+```json
+{
+  "host": "example.com",
+  "source_id": 0,
+  "robots_allowed": true,
+  "normalized_url": "example.com/path"
+}
+```
+
+---
+
+## 4) قواعد نام‌گذاری مدل‌ها
 
 - برای DTOهای ورودی/خروجی موجودیت اصلی از الگوی زیر استفاده کنید:
   - `EntityCreate` برای ورودی ایجاد
@@ -113,7 +227,7 @@
 
 ---
 
-## 4) نحوه افزودن endpoint جدید
+## 5) نحوه افزودن endpoint جدید
 
 1. **تعریف مدل‌ها** در `radar/api/schemas.py`
    - مدل ورودی و خروجی endpoint را اضافه کنید.
@@ -129,7 +243,7 @@
 
 ---
 
-## 5) چک‌لیست سریع پیش از merge
+## 6) چک‌لیست سریع پیش از merge
 
 - [ ] endpoint دارای `response_model` است.
 - [ ] کدهای خطای endpoint مستند هستند (`400/404/500` در صورت نیاز).
