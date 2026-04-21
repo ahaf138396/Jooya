@@ -35,5 +35,5 @@ python core/checks/check_radar_env_alignment.py
 
 ## مستندات قرارداد پاسخ
 
-- [گزارش فعالیت مدل‌های پاسخ](./RESPONSE_MODEL_ACTIVITY_REPORT.md)
-- [راهنمای مدل‌های پاسخ](./RESPONSE_MODEL_GUIDE.md)
+- [گزارش فعالیت مدل‌های پاسخ](./reports/RESPONSE_MODEL_ACTIVITY_REPORT.md)
+- [راهنمای مدل‌های پاسخ](./reports/RESPONSE_MODEL_GUIDE.md)
