@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from radar.api import schemas
 from radar.api.deps import get_discovery_service, get_robots_service, get_scheduler_service, get_sources_service
+from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
 from radar.domain.models import FrontierStatus, TaskKind
 from radar.domain.services.discovery_service import DiscoveryService
 from radar.domain.services.robots_service import RobotsService
@@ -15,7 +16,7 @@ from radar.utils.urls import get_host, normalize_url
 router = APIRouter(prefix="/discovery", tags=["discovery"])
 
 
-@router.post("/{source_id}/sitemap/refresh", response_model=schemas.DiscoveryRefreshResponse)
+@router.post("/{source_id}/sitemap/refresh", response_model=schemas.DiscoveryRefreshResponse, responses=with_not_found())
 def refresh_sitemap(
     source_id: int,
     discovery: DiscoveryService = Depends(get_discovery_service),
@@ -24,7 +25,14 @@ def refresh_sitemap(
 ):
     source = sources_service.get(source_id)
     if not source:
-        raise HTTPException(status_code=404, detail="Source not found")
+        raise HTTPException(
+            status_code=404,
+            detail=build_error_detail(
+                "SOURCE_NOT_FOUND",
+                "Source not found.",
+                detail={"source_id": source_id},
+            ),
+        )
     urls = discovery.discover_from_sitemap(source)
     count = 0
     for url in urls:
@@ -41,13 +49,13 @@ def refresh_sitemap(
     return schemas.DiscoveryRefreshResponse(discovered=len(urls), scheduled=count)
 
 
-@router.post("/{source_id}/seed/refresh", response_model=schemas.ScheduledCountResponse)
+@router.post("/{source_id}/seed/refresh", response_model=schemas.ScheduledCountResponse, responses=ERROR_RESPONSES)
 def refresh_seeds(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
     scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
     return schemas.ScheduledCountResponse(scheduled=scheduled)
 
 
-@router.post("/validate-url", response_model=schemas.ValidationResponse)
+@router.post("/validate-url", response_model=schemas.ValidationResponse, responses=ERROR_RESPONSES)
 def validate_url(
     payload: schemas.ValidationRequest,
     robots_service: RobotsService = Depends(get_robots_service),

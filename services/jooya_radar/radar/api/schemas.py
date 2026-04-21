@@ -121,3 +121,10 @@ class ValidationResponse(BaseModel):
     source_id: Optional[int]
     robots_allowed: bool
     normalized_url: str
+
+
+class ErrorResponse(BaseModel):
+    error_code: str
+    message: str
+    detail: Optional[Any] = None
+    trace_id: Optional[str] = None
