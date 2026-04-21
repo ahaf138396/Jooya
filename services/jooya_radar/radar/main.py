@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import uuid
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -34,7 +35,20 @@ def _build_error_response_payload(
 
 
 def _get_trace_id(request: Request) -> str | None:
+    trace_id = getattr(request.state, "trace_id", None)
+    if trace_id:
+        return trace_id
     return request.headers.get("x-request-id") or request.headers.get("x-correlation-id")
+
+
+def _validated_incoming_trace_id(request: Request) -> str | None:
+    incoming_trace_id = request.headers.get("X-Trace-Id")
+    if not incoming_trace_id:
+        return None
+    try:
+        return str(uuid.UUID(incoming_trace_id))
+    except ValueError:
+        return None
 
 
 def _map_value_error_code(exc: ValueError) -> str:
@@ -83,11 +97,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
+        request.state.trace_id = _validated_incoming_trace_id(request) or str(uuid.uuid4())
         start_time = time.perf_counter()
         try:
             response = await call_next(request)
         except Exception:
-            logger.exception("Unhandled exception during request", extra={"path": request.url.path, "method": request.method})
+            logger.exception(
+                "Unhandled exception during request",
+                extra={
+                    "path": request.url.path,
+                    "method": request.method,
+                    "trace_id": _get_trace_id(request),
+                },
+            )
             raise
 
         process_time_ms = (time.perf_counter() - start_time) * 1000
@@ -97,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request.url.path,
             response.status_code,
             process_time_ms,
+            extra={"trace_id": _get_trace_id(request)},
         )
         return response
 
@@ -119,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "method": request.method,
                 "status_code": exc.status_code,
                 "error_code": payload.get("error_code"),
+                "trace_id": payload.get("trace_id"),
             },
         )
         return JSONResponse(status_code=exc.status_code, content=payload)
@@ -138,7 +162,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         error_code = _map_value_error_code(exc)
         logger.info(
             "Mapped ValueError to 400",
-            extra={"path": request.url.path, "method": request.method, "error_code": error_code},
+            extra={
+                "path": request.url.path,
+                "method": request.method,
+                "error_code": error_code,
+                "trace_id": _get_trace_id(request),
+            },
         )
         payload = _build_error_response_payload(
             error_code=error_code,
@@ -152,7 +181,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception(
             "Unhandled exception",
-            extra={"path": request.url.path, "method": request.method},
+            extra={"path": request.url.path, "method": request.method, "trace_id": _get_trace_id(request)},
         )
         payload = _build_error_response_payload(
             error_code="internal_server_error",
