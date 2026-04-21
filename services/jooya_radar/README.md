@@ -31,3 +31,9 @@ uvicorn radar.main:app --reload --host 0.0.0.0 --port 8000
 ```bash
 python core/checks/check_radar_env_alignment.py
 ```
+
+
+## مستندات قرارداد پاسخ
+
+- [گزارش فعالیت مدل‌های پاسخ](./reports/RESPONSE_MODEL_ACTIVITY_REPORT.md)
+- [راهنمای مدل‌های پاسخ](./reports/RESPONSE_MODEL_GUIDE.md)
