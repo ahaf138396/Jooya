@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from radar.api import schemas
 from radar.api.deps import get_scheduler_service, get_sources_service, get_stats_service
+from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
 from radar.domain.models import SourceKind
 from radar.domain.services.scheduler_service import SchedulerService
 from radar.domain.services.sources_service import SourcesService
@@ -15,15 +16,22 @@ from radar.domain.services.stats_service import StatsService
 router = APIRouter(prefix="/sources", tags=["sources"])
 
 
-@router.post("", response_model=schemas.SourceRead)
+@router.post("", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def create_source(payload: schemas.SourceCreate, sources_service: SourcesService = Depends(get_sources_service)):
     try:
         return sources_service.create_source(**payload.model_dump())
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=build_error_detail(
+                "SOURCE_CREATE_INVALID",
+                "Invalid source payload.",
+                detail=str(exc),
+            ),
+        )
 
 
-@router.get("", response_model=schemas.SourceListResponse)
+@router.get("", response_model=schemas.SourceListResponse, responses=ERROR_RESPONSES)
 def list_sources(
     is_active: bool | None = None,
     kind: SourceKind | None = None,
@@ -34,36 +42,57 @@ def list_sources(
     try:
         return sources_service.list_sources_paginated(is_active=is_active, kind=kind, page=page, page_size=page_size)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=build_error_detail(
+                "SOURCE_LIST_INVALID_PARAMS",
+                "Invalid pagination or filter parameters.",
+                detail=str(exc),
+            ),
+        )
 
 
-@router.get("/{source_id}", response_model=schemas.SourceRead)
+@router.get("/{source_id}", response_model=schemas.SourceRead, responses=with_not_found())
 def get_source(source_id: int, sources_service: SourcesService = Depends(get_sources_service)):
     source = sources_service.get(source_id)
     if not source:
-        raise HTTPException(status_code=404, detail="Source not found")
+        raise HTTPException(
+            status_code=404,
+            detail=build_error_detail(
+                "SOURCE_NOT_FOUND",
+                "Source not found.",
+                detail={"source_id": source_id},
+            ),
+        )
     return source
 
 
-@router.patch("/{source_id}", response_model=schemas.SourceRead)
+@router.patch("/{source_id}", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def update_source(source_id: int, payload: schemas.SourceUpdate, sources_service: SourcesService = Depends(get_sources_service)):
     try:
         return sources_service.update_source(source_id, **{k: v for k, v in payload.model_dump().items() if v is not None})
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=build_error_detail(
+                "SOURCE_UPDATE_INVALID",
+                "Invalid source update payload.",
+                detail=str(exc),
+            ),
+        )
 
 
-@router.post("/{source_id}/enable", response_model=schemas.SourceRead)
+@router.post("/{source_id}/enable", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def enable_source(source_id: int, sources_service: SourcesService = Depends(get_sources_service)):
     return sources_service.enable(source_id)
 
 
-@router.post("/{source_id}/disable", response_model=schemas.SourceRead)
+@router.post("/{source_id}/disable", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def disable_source(source_id: int, sources_service: SourcesService = Depends(get_sources_service)):
     return sources_service.disable(source_id)
 
 
-@router.post("/{source_id}/reschedule-seeds", response_model=schemas.ScheduledCountResponse)
+@router.post("/{source_id}/reschedule-seeds", response_model=schemas.ScheduledCountResponse, responses=ERROR_RESPONSES)
 def reschedule_seeds(
     source_id: int,
     scheduler: SchedulerService = Depends(get_scheduler_service),
@@ -76,9 +105,16 @@ def reschedule_seeds(
     return schemas.ScheduledCountResponse(scheduled=count)
 
 
-@router.get("/{source_id}/stats", response_model=schemas.StatsRead)
+@router.get("/{source_id}/stats", response_model=schemas.StatsRead, responses=with_not_found())
 def get_source_stats(source_id: int, stats_service: StatsService = Depends(get_stats_service)):
     try:
         return stats_service.refresh_stats_for_source(source_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(
+            status_code=404,
+            detail=build_error_detail(
+                "SOURCE_STATS_NOT_FOUND",
+                "Source stats not found.",
+                detail={"source_id": source_id, "reason": str(exc)},
+            ),
+        )
