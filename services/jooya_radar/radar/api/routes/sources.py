@@ -40,7 +40,19 @@ def list_sources(
     sources_service: SourcesService = Depends(get_sources_service),
 ):
     try:
-        return sources_service.list_sources_paginated(is_active=is_active, kind=kind, page=page, page_size=page_size)
+        payload = sources_service.list_sources_paginated(is_active=is_active, kind=kind, page=page, page_size=page_size)
+        total = int(payload.get("total_count", 0))
+        current_page = int(payload.get("page", page))
+        current_page_size = int(payload.get("page_size", page_size))
+        return {
+            "items": payload.get("items", []),
+            "meta": {
+                "page": current_page,
+                "page_size": current_page_size,
+                "total": total,
+                "has_next": (current_page * current_page_size) < total,
+            },
+        }
     except ValueError as exc:
         raise HTTPException(
             status_code=400,

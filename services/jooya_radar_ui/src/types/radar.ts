@@ -23,11 +23,15 @@ export interface SourceUpdate {
 }
 
 export interface SourceListResponse {
-    items: SourceRead[];
-    total_count: number;
-    page: number;
-    page_size: number;
-    total_pages: number;
+  items: SourceRead[];
+  meta: PaginationMeta;
+}
+
+export interface PaginationMeta {
+  page: number;
+  page_size: number;
+  total: number;
+  has_next: boolean;
 }
 
 export interface SourceRead {
