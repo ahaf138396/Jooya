@@ -46,13 +46,13 @@ def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monk
     assert run_once.json()["scheduled"] == 1
 
     assert force_recrawl.status_code == 200
-    assert force_recrawl.json() == {"scheduled": 2}
+    assert force_recrawl.json() == {"count": 2, "source_id": 12, "operation": "force_recrawl", "status": "ok"}
 
     assert refresh_seeds.status_code == 200
-    assert refresh_seeds.json() == {"scheduled": 3}
+    assert refresh_seeds.json() == {"count": 3, "source_id": 12, "operation": "refresh_seed", "status": "ok"}
 
     assert reschedule_seeds.status_code == 200
-    assert reschedule_seeds.json() == {"scheduled": 3}
+    assert reschedule_seeds.json() == {"count": 3, "source_id": 12, "operation": "reschedule_seeds", "status": "ok"}
 
     assert _TrackingClient.created == 4
     assert _TrackingClient.closed == 4

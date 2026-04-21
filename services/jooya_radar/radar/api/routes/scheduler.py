@@ -19,7 +19,7 @@ def run_scheduler_once(scheduler: SchedulerService = Depends(get_scheduler_servi
     return schemas.SchedulerRunResponse(**result)
 
 
-@router.post("/source/{source_id}/force-recrawl", response_model=schemas.ScheduledCountResponse, responses=ERROR_RESPONSES)
+@router.post("/source/{source_id}/force-recrawl", response_model=schemas.OperationResponse, responses=ERROR_RESPONSES)
 def force_recrawl(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
     count = scheduler.force_recrawl(source_id, datetime.now(timezone.utc))
-    return schemas.ScheduledCountResponse(scheduled=count)
+    return schemas.OperationResponse(count=count, source_id=source_id, operation="force_recrawl")
