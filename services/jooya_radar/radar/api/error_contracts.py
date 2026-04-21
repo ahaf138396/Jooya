@@ -10,6 +10,10 @@ ERROR_RESPONSES: dict[int, dict[str, Any]] = {
         "model": schemas.ErrorResponse,
         "description": "Bad Request",
     },
+    422: {
+        "model": schemas.ErrorResponse,
+        "description": "Unprocessable Entity",
+    },
     500: {
         "model": schemas.ErrorResponse,
         "description": "Internal Server Error",

@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Dict, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from radar.domain.models import ErrorCategory, FrontierStatus, SourceKind
 
@@ -199,3 +199,4 @@ class ErrorResponse(BaseModel):
         default=None,
         description="Optional request trace identifier.",
     )
+    model_config = ConfigDict(extra="forbid")
