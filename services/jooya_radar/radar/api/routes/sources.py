@@ -63,7 +63,7 @@ def disable_source(source_id: int, sources_service: SourcesService = Depends(get
     return sources_service.disable(source_id)
 
 
-@router.post("/{source_id}/reschedule-seeds")
+@router.post("/{source_id}/reschedule-seeds", response_model=schemas.ScheduledCountResponse)
 def reschedule_seeds(
     source_id: int,
     scheduler: SchedulerService = Depends(get_scheduler_service),
@@ -73,7 +73,7 @@ def reschedule_seeds(
         now=datetime.now(timezone.utc),
         remaining_global=scheduler.max_global_per_run,
     )
-    return {"scheduled": count}
+    return schemas.ScheduledCountResponse(scheduled=count)
 
 
 @router.get("/{source_id}/stats", response_model=schemas.StatsRead)
