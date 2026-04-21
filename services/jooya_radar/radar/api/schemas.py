@@ -90,6 +90,28 @@ class SchedulerRunResponse(BaseModel):
     scheduled: int
 
 
+class ScheduledCountResponse(BaseModel):
+    scheduled: int
+
+
+class DiscoveryRefreshResponse(BaseModel):
+    discovered: int
+    scheduled: int
+
+
+class HealthResponse(BaseModel):
+    status: str
+
+
+class ReadyResponse(BaseModel):
+    status: str
+
+
+class RootResponse(BaseModel):
+    service: str
+    version: str
+
+
 class ValidationRequest(BaseModel):
     url: str
 

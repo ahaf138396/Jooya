@@ -7,6 +7,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from radar.api import schemas
 from radar.api.routes import debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
 from radar.logging_config import configure_logging
@@ -59,9 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    @app.get("/")
+    @app.get("/", response_model=schemas.RootResponse)
     def root():
-        return {"service": "radar", "version": "0.1.0"}
+        return schemas.RootResponse(service="radar", version="0.1.0")
 
     return app
 
