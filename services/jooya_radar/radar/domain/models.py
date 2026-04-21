@@ -126,6 +126,20 @@ class SourceStats(Base):
     source: Mapped[Source] = relationship("Source", back_populates="stats")
 
 
+class ApiErrorEvent(Base):
+    __tablename__ = "api_error_events"
+    __table_args__ = (Index("idx_api_error_events_created_at", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trace_id: Mapped[Optional[str]] = mapped_column(String(36))
+    path: Mapped[str] = mapped_column(String(2048), nullable=False)
+    method: Mapped[str] = mapped_column(String(16), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    error_code: Mapped[Optional[str]] = mapped_column(String(100))
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 __all__ = [
     "Source",
     "UrlFrontier",
@@ -135,5 +149,6 @@ __all__ = [
     "FrontierStatus",
     "TaskKind",
     "ErrorCategory",
+    "ApiErrorEvent",
     "insert",
 ]

@@ -37,3 +37,4 @@ python core/checks/check_radar_env_alignment.py
 
 - [گزارش فعالیت مدل‌های پاسخ](./reports/RESPONSE_MODEL_ACTIVITY_REPORT.md)
 - [راهنمای مدل‌های پاسخ](./reports/RESPONSE_MODEL_GUIDE.md)
+- [سیاست نگه‌داری خطاهای API (۳۰ روزه)](../../reports/api_error_events_retention_policy.md)

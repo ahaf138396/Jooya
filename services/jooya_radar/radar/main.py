@@ -3,19 +3,42 @@ from __future__ import annotations
 
 import time
 import uuid
+import re
+import json
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 
 from radar.api import schemas
 from radar.api.routes import debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
+from radar.infra.db import SessionLocal
+from radar.infra.repositories.api_error_events_repo import add_api_error_event, purge_expired_api_error_events
 from radar.logging_config import configure_logging
 
 logger = configure_logging()
+SENSITIVE_KEYS = {
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "email",
+    "phone",
+    "ssn",
+    "national_id",
+}
+EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+BEARER_PATTERN = re.compile(r"(?i)bearer\s+[a-z0-9\-\._~\+\/]+=*")
+LONG_SECRET_PATTERN = re.compile(r"\b[a-zA-Z0-9_\-]{24,}\b")
 
 
 def _build_error_response_payload(
@@ -74,6 +97,64 @@ def _coerce_http_exception_payload(exc: HTTPException) -> dict[str, Any]:
         message=detail_text or "HTTP error",
         detail=None,
     )
+
+
+def _sanitize_text(value: str) -> str:
+    sanitized = EMAIL_PATTERN.sub("[REDACTED_EMAIL]", value)
+    sanitized = BEARER_PATTERN.sub("Bearer [REDACTED_TOKEN]", sanitized)
+    sanitized = LONG_SECRET_PATTERN.sub("[REDACTED_SECRET]", sanitized)
+    return sanitized
+
+
+def _sanitize_detail(detail: Any) -> Any:
+    if isinstance(detail, dict):
+        sanitized: dict[str, Any] = {}
+        for key, value in detail.items():
+            if str(key).lower() in SENSITIVE_KEYS:
+                sanitized[str(key)] = "[REDACTED]"
+            else:
+                sanitized[str(key)] = _sanitize_detail(value)
+        return sanitized
+    if isinstance(detail, list):
+        return [_sanitize_detail(item) for item in detail]
+    if isinstance(detail, tuple):
+        return tuple(_sanitize_detail(item) for item in detail)
+    if isinstance(detail, str):
+        return _sanitize_text(detail)
+    return detail
+
+
+def _build_sanitized_message_for_storage(payload: dict[str, Any]) -> str:
+    sanitized_message = _sanitize_text(str(payload.get("message") or "HTTP error"))
+    sanitized_detail = _sanitize_detail(payload.get("detail"))
+    if sanitized_detail in (None, "", [], {}):
+        return sanitized_message[:2000]
+    compact_detail = json.dumps(sanitized_detail, ensure_ascii=False, default=str)
+    return f"{sanitized_message} | detail={compact_detail}"[:2000]
+
+
+def _record_api_error_event(request: Request, *, status_code: int, payload: dict[str, Any]) -> None:
+    if not 400 <= status_code <= 599:
+        return
+    message = _build_sanitized_message_for_storage(payload)
+    try:
+        with SessionLocal() as session:
+            add_api_error_event(
+                session,
+                trace_id=payload.get("trace_id") or _get_trace_id(request),
+                path=request.url.path,
+                method=request.method,
+                status_code=status_code,
+                error_code=str(payload.get("error_code")) if payload.get("error_code") else None,
+                message=message,
+            )
+            purge_expired_api_error_events(session, retention_days=30)
+            session.commit()
+    except SQLAlchemyError:
+        logger.warning(
+            "Failed to persist api_error_event",
+            extra={"path": request.url.path, "method": request.method, "trace_id": _get_trace_id(request)},
+        )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -135,6 +216,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
         payload = _coerce_http_exception_payload(exc)
         payload["trace_id"] = payload.get("trace_id") or _get_trace_id(request)
+        _record_api_error_event(request, status_code=exc.status_code, payload=payload)
         logger.warning(
             "Handled HTTPException",
             extra={
@@ -155,6 +237,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             detail=exc.errors(),
             trace_id=_get_trace_id(request),
         )
+        _record_api_error_event(request, status_code=422, payload=payload)
         return JSONResponse(status_code=422, content=payload)
 
     @app.exception_handler(ValueError)
@@ -175,6 +258,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             detail=str(exc),
             trace_id=_get_trace_id(request),
         )
+        _record_api_error_event(request, status_code=400, payload=payload)
         return JSONResponse(status_code=400, content=payload)
 
     @app.exception_handler(Exception)
@@ -188,6 +272,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             message="An unexpected error occurred.",
             trace_id=_get_trace_id(request),
         )
+        _record_api_error_event(request, status_code=500, payload=payload)
         return JSONResponse(status_code=500, content=payload)
 
     @app.get("/", response_model=schemas.RootResponse)
