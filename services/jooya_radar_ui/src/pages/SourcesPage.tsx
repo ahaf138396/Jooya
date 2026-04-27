@@ -11,7 +11,7 @@ import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
 import { PaginationControls } from "../components/PaginationControls";
-import type { SourceCreate, SourceKind, SourceRead } from "../types/generated";
+import type { SourceCreate, SourceKind, SourceRead, SourceUpdate } from "../types/generated";
 
 const pageSizeOptions = [10, 25, 50];
 const kindBadge: Record<SourceKind, string> = {
@@ -133,17 +133,26 @@ export default function SourcesPage() {
 
   const handleSubmit = async () => {
     try {
-      const payload: SourceCreate = {
-        ...formState,
-        sitemap_url: formState.sitemap_url || null,
-        language: formState.language || null,
-        category: formState.category || null,
-        crawl_policy: policyText ? JSON.parse(policyText) : null,
-      };
+      const parsedPolicy = policyText ? JSON.parse(policyText) : null;
       if (editing) {
+        const payload: SourceUpdate = {
+          name: formState.name || null,
+          sitemap_url: formState.sitemap_url || null,
+          language: formState.language || null,
+          category: formState.category || null,
+          priority: formState.priority,
+          crawl_policy: parsedPolicy,
+        };
         await updateSource(editing.id, payload);
         setActionMessage("Source updated successfully");
       } else {
+        const payload: SourceCreate = {
+          ...formState,
+          sitemap_url: formState.sitemap_url || null,
+          language: formState.language || null,
+          category: formState.category || null,
+          crawl_policy: parsedPolicy,
+        };
         await createSource(payload);
         setActionMessage("Source created successfully");
       }
@@ -306,6 +315,11 @@ export default function SourcesPage() {
                 ✕
               </button>
             </div>
+            {editing && (
+              <p className="mt-2 text-sm text-amber-700">
+                Kind و Seed URL فقط هنگام ایجاد قابل تنظیم هستند.
+              </p>
+            )}
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <label className="text-sm">
                 <span className="text-gray-700">Name</span>
@@ -318,9 +332,10 @@ export default function SourcesPage() {
               <label className="text-sm">
                 <span className="text-gray-700">Kind</span>
                 <select
-                  className="mt-1 w-full rounded-md border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                  className="mt-1 w-full rounded-md border-gray-300 bg-gray-50 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-70"
                   value={formState.kind}
                   onChange={(e) => setFormState({ ...formState, kind: e.target.value as SourceKind })}
+                  disabled={editing !== null}
                 >
                   <option value="WEBSITE">WEBSITE</option>
                   <option value="RSS">RSS</option>
@@ -330,9 +345,11 @@ export default function SourcesPage() {
               <label className="text-sm md:col-span-2">
                 <span className="text-gray-700">Seed URL</span>
                 <input
-                  className="mt-1 w-full rounded-md border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                  className="mt-1 w-full rounded-md border-gray-300 bg-gray-50 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-70"
                   value={formState.seed_url}
                   onChange={(e) => setFormState({ ...formState, seed_url: e.target.value })}
+                  disabled={editing !== null}
+                  readOnly={editing !== null}
                 />
               </label>
               <label className="text-sm">
