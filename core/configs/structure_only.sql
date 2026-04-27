@@ -179,6 +179,17 @@ CREATE TYPE public.frontierstatus AS ENUM (
 
 
 --
+-- Name: taskkind; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.taskkind AS ENUM (
+    'PAGE',
+    'SITEMAP_INDEX',
+    'SITEMAP_URLSET'
+);
+
+
+--
 -- Name: sourcekind; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -594,6 +605,7 @@ CREATE TABLE public.urls_frontier (
     depth integer DEFAULT 0,
     priority integer DEFAULT 0,
     status public.frontierstatus DEFAULT 'PENDING'::public.frontierstatus,
+    task_kind public.taskkind DEFAULT 'PAGE'::public.taskkind NOT NULL,
     scheduled_for timestamp with time zone,
     last_scheduled_at timestamp with time zone,
     fail_count integer DEFAULT 0,
@@ -871,7 +883,7 @@ ALTER TABLE ONLY public.frontier_url_sources
 --
 
 ALTER TABLE ONLY public.urls_frontier
-    ADD CONSTRAINT uq_frontier_url_source UNIQUE (url);
+    ADD CONSTRAINT uq_frontier_url_source UNIQUE (url, task_kind);
 
 
 --

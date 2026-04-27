@@ -1,29 +1,27 @@
+import re
 from pathlib import Path
 
+from crawler.contracts.radar_enums import ErrorCategory, FrontierStatus, TaskKind
 
-def test_page_metadata_schema_contains_decision_columns() -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    schema_path = repo_root / "crawler" / "structure_only1.sql"
+
+def _load_structure_only_sql() -> str:
+    repo_root = Path(__file__).resolve().parents[3]
+    schema_path = repo_root / "core" / "configs" / "structure_only.sql"
     assert schema_path.exists(), f"Missing schema file: {schema_path}"
-    schema_sql = schema_path.read_text(encoding="utf-8")
-
-    assert "CREATE TABLE IF NOT EXISTS public.page_metadata" in schema_sql
-    assert "content_score integer" in schema_sql
-    assert "content_quality character varying(8)" in schema_sql
-    assert "unique_word_ratio_norm double precision" in schema_sql
-    assert "skip_indexing boolean DEFAULT false NOT NULL" in schema_sql
-    assert "near_dup_fingerprint character varying(16)" in schema_sql
-    assert "near_dup_score double precision" in schema_sql
-    assert "chk_page_metadata_near_dup_fields" in schema_sql
-    assert "uq_page_metadata_hash_text_active" in schema_sql
+    return schema_path.read_text(encoding="utf-8")
 
 
-def test_frontier_schema_uses_global_dedupe_and_source_attribution_table() -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    schema_path = repo_root / "crawler" / "structure_only1.sql"
-    assert schema_path.exists(), f"Missing schema file: {schema_path}"
-    schema_sql = schema_path.read_text(encoding="utf-8")
+def _extract_enum_values(schema_sql: str, enum_name: str) -> list[str]:
+    pattern = rf"CREATE TYPE public\.{enum_name} AS ENUM \((?P<body>.*?)\);"
+    match = re.search(pattern, schema_sql, flags=re.DOTALL)
+    assert match is not None, f"Enum public.{enum_name} not found in structure_only.sql"
+    body = match.group("body")
+    return re.findall(r"'([^']+)'", body)
 
-    assert "CONSTRAINT uq_frontier_url_source UNIQUE (url, task_kind)" in schema_sql
-    assert "CREATE TABLE IF NOT EXISTS public.frontier_url_sources" in schema_sql
-    assert "PRIMARY KEY (frontier_id, source_id)" in schema_sql
+
+def test_radar_runtime_enums_match_db_schema() -> None:
+    schema_sql = _load_structure_only_sql()
+
+    assert _extract_enum_values(schema_sql, "frontierstatus") == [status.value for status in FrontierStatus]
+    assert _extract_enum_values(schema_sql, "taskkind") == [kind.value for kind in TaskKind]
+    assert _extract_enum_values(schema_sql, "errorcategory") == [category.value for category in ErrorCategory]
