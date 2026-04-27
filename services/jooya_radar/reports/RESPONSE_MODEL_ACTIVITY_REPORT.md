@@ -55,7 +55,15 @@
 
 > همچنین مدل‌های `SourceRead`, `StatsRead`, `FrontierEntry` برای خروجی endpointها استفاده می‌شوند و نقش کلیدی در تایپ قرارداد پاسخ دارند.
 
-## 3) وضعیت error handlerها
+## 3) Contract Sync Status
+
+- **Last sync datetime (UTC):** `2026-04-27 10:29:44 UTC`
+- **OpenAPI reference (runtime endpoint):** `/contracts/api/v1/openapi.json`
+- **OpenAPI reference (repository file):** `contracts/api/v1/openapi.json`
+- **Contract version:** `v1`
+- **Sync command:** `PYTHONPATH=services/jooya_radar DATABASE_URL=sqlite:///./tmp-openapi.db python services/jooya_radar/scripts/export_openapi_contract.py`
+
+## 4) وضعیت error handlerها
 
 ### وضعیت کلی: **فعال و یکپارچه**
 
