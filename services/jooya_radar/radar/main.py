@@ -21,6 +21,8 @@ from radar.infra.repositories.api_error_events_repo import add_api_error_event, 
 from radar.logging_config import configure_logging
 
 logger = configure_logging()
+API_PREFIX = "/api/radar/v1"
+OPENAPI_CONTRACT_PATH = "/contracts/api/v1/openapi.json"
 SENSITIVE_KEYS = {
     "password",
     "passwd",
@@ -165,16 +167,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/openapi.json",
+        openapi_url=OPENAPI_CONTRACT_PATH,
     )
 
-    api_prefix = "/api/radar/v1"
-    app.include_router(health.router, prefix=api_prefix)
-    app.include_router(sources.router, prefix=api_prefix)
-    app.include_router(discovery.router, prefix=api_prefix)
-    app.include_router(scheduler.router, prefix=api_prefix)
-    app.include_router(stats.router, prefix=api_prefix)
-    app.include_router(debug.router, prefix=api_prefix)
+    app.include_router(health.router, prefix=API_PREFIX)
+    app.include_router(sources.router, prefix=API_PREFIX)
+    app.include_router(discovery.router, prefix=API_PREFIX)
+    app.include_router(scheduler.router, prefix=API_PREFIX)
+    app.include_router(stats.router, prefix=API_PREFIX)
+    app.include_router(debug.router, prefix=API_PREFIX)
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):

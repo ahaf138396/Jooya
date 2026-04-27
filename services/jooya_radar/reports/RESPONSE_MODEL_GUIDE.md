@@ -2,6 +2,13 @@
 
 این راهنما قرارداد پاسخ‌های موفق و خطا را برای endpointهای سرویس `jooya_radar` تعریف می‌کند.
 
+## Canonical API Prefix & OpenAPI Contract
+
+- **Canonical API prefix (versioned):** `/api/radar/v1`
+- **Versioned OpenAPI endpoint (runtime):** `/contracts/api/v1/openapi.json`
+- **Versioned OpenAPI file (repository):** [`contracts/api/v1/openapi.json`](../../../contracts/api/v1/openapi.json)
+- **Export script:** `PYTHONPATH=services/jooya_radar DATABASE_URL=sqlite:///./tmp-openapi.db python services/jooya_radar/scripts/export_openapi_contract.py`
+
 ## 1) قرارداد موفق (`2xx`) برای هر گروه endpoint
 
 ### قرارداد یکپارچه Pagination (الزامی برای همه list endpointها)
