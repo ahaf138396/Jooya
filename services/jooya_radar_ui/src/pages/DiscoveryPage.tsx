@@ -29,13 +29,13 @@ export default function DiscoveryPage() {
   }, []);
 
   const handleSitemap = async (source: SourceRead) => {
-    await refreshSitemap(source.id);
-    setStatus((s) => ({ ...s, [source.id]: `Sitemap refreshed at ${new Date().toLocaleTimeString()}` }));
+    const res = await refreshSitemap(source.id);
+    setStatus((s) => ({ ...s, [source.id]: `${res.operation} → ${res.status} (count: ${res.count})` }));
   };
 
   const handleSeeds = async (source: SourceRead) => {
-    await refreshSeeds(source.id);
-    setStatus((s) => ({ ...s, [source.id]: `Seeds refreshed at ${new Date().toLocaleTimeString()}` }));
+    const res = await refreshSeeds(source.id);
+    setStatus((s) => ({ ...s, [source.id]: `${res.operation} → ${res.status} (count: ${res.count})` }));
   };
 
   if (loading) return <LoadingState label="Loading discovery tools…" />;

@@ -161,8 +161,8 @@ export default function SourcesPage() {
   };
 
   const handleReschedule = async (source: SourceRead) => {
-    await rescheduleSeeds(source.id);
-    setActionMessage(`Seeds rescheduled for ${source.name}`);
+    const res = await rescheduleSeeds(source.id);
+    setActionMessage(`${res.operation} → ${res.status} (count: ${res.count}) for ${source.name}`);
   };
 
   const sortIndicator = (key: SortKey) => (sortKey === key ? (sortDirection === "asc" ? "↑" : "↓") : "");

@@ -46,14 +46,14 @@ export default function SourceDetailPage({ sourceId }: Props) {
 
   const handleReschedule = async () => {
     if (!source) return;
-    await rescheduleSeeds(source.id);
-    setMessage("Seeds rescheduled");
+    const res = await rescheduleSeeds(source.id);
+    setMessage(`${res.operation} → ${res.status} (count: ${res.count})`);
   };
 
   const handleRecrawl = async () => {
     if (!source) return;
-    await forceRecrawl(source.id);
-    setMessage("Force recrawl triggered");
+    const res = await forceRecrawl(source.id);
+    setMessage(`${res.operation} → ${res.status} (count: ${res.count})`);
   };
 
   if (loading) return <LoadingState label="Loading source…" />;
