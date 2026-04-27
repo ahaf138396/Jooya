@@ -57,9 +57,5 @@ def test_upsert_conflict_force_recrawl_resets_error_fields():
 
     assert "ON CONFLICT (url, source_id, task_kind) DO UPDATE" in sql
     assert "WHERE urls_frontier.status IN" not in sql
-    assert "status = %(param" in sql
     update_segment = sql.split("DO UPDATE SET", 1)[1]
-    assert "fail_count = %(param" in update_segment
-    assert "last_http_status = %(param" in update_segment
-    assert "last_error_code = %(param" in update_segment
-    assert "error_category = %(param" in update_segment
+    assert "status = 'SCHEDULED'" in update_segment

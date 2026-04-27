@@ -50,6 +50,12 @@ class FakeFrontierRepo:
         self.entries.append(entry)
         return entry
 
+    def upsert_frontier_entries(self, entries: list[dict], *, now=None, return_rows: bool = False):
+        rows = [self.upsert_frontier_entry(**entry) for entry in entries]
+        if return_rows:
+            return rows
+        return []
+
     def list_for_recrawl(self, source_id: int, limit: int, ready_at: datetime):
         candidates = [
             e

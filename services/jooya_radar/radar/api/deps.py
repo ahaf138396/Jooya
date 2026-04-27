@@ -18,6 +18,7 @@ from radar.infra.repositories.frontier_repo import FrontierRepository
 from radar.infra.repositories.robots_repo import RobotsRepository
 from radar.infra.repositories.sources_repo import SourcesRepository
 from radar.infra.repositories.stats_repo import StatsRepository
+from radar.infra.unit_of_work import UnitOfWork
 
 
 def get_db(dep_session: Session = Depends(get_db_session)) -> Session:
@@ -50,6 +51,7 @@ def get_scheduler_service(
         max_frontier_per_source=settings.radar_max_frontier_per_source,
         max_global_per_run=settings.radar_scheduler_global_limit_per_run,
         worker_concurrency_hint=settings.radar_worker_concurrency_hint,
+        unit_of_work=UnitOfWork(session),
     )
 
 

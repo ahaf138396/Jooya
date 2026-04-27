@@ -28,55 +28,87 @@ class FrontierRepository:
         force_recrawl: bool = False,
     ) -> UrlFrontier:
         now = datetime.now(timezone.utc)
+        result = self.upsert_frontier_entries(
+            [
+                {
+                    "url": url,
+                    "source_id": source_id,
+                    "task_kind": task_kind,
+                    "depth": depth,
+                    "priority": priority,
+                    "status": status,
+                    "scheduled_for": scheduled_for,
+                    "force_recrawl": force_recrawl,
+                }
+            ],
+            now=now,
+            return_rows=True,
+        )
+        return result[0]
+
+    def upsert_frontier_entries(
+        self,
+        entries: list[dict],
+        *,
+        now: Optional[datetime] = None,
+        return_rows: bool = False,
+    ) -> list[UrlFrontier]:
+        if not entries:
+            return []
+        now = now or datetime.now(timezone.utc)
         normal_update_allowed_statuses = [
             FrontierStatus.PENDING,
             FrontierStatus.DONE,
             FrontierStatus.FAILED,
             FrontierStatus.SKIPPED_ROBOTS,
         ]
-        update_values = {
-            "status": status,
-            "priority": priority,
-            "scheduled_for": scheduled_for,
-            "last_scheduled_at": now,
-        }
+        rows: list[UrlFrontier] = []
+        for entry in entries:
+            force_recrawl = entry.get("force_recrawl", False)
+            update_values = {
+                "status": entry["status"],
+                "priority": entry["priority"],
+                "scheduled_for": entry.get("scheduled_for"),
+                "last_scheduled_at": now,
+            }
 
-        if force_recrawl:
-            update_values.update(
-                {
-                    "status": FrontierStatus.SCHEDULED,
-                    "fail_count": 0,
-                    "last_http_status": None,
-                    "last_error_code": None,
-                    "error_category": None,
-                }
+            if force_recrawl:
+                update_values.update(
+                    {
+                        "status": FrontierStatus.SCHEDULED,
+                        "fail_count": 0,
+                        "last_http_status": None,
+                        "last_error_code": None,
+                        "error_category": None,
+                    }
+                )
+
+            conflict_kwargs = {
+                "index_elements": [UrlFrontier.url, UrlFrontier.source_id, UrlFrontier.task_kind],
+                "set_": update_values,
+            }
+            if not force_recrawl:
+                conflict_kwargs["where"] = UrlFrontier.status.in_(normal_update_allowed_statuses)
+
+            stmt = (
+                insert(UrlFrontier)
+                .values(
+                    url=entry["url"],
+                    source_id=entry["source_id"],
+                    task_kind=entry["task_kind"],
+                    depth=entry["depth"],
+                    priority=entry["priority"],
+                    status=entry["status"],
+                    scheduled_for=entry.get("scheduled_for"),
+                    last_scheduled_at=now,
+                )
+                .on_conflict_do_update(**conflict_kwargs)
+                .returning(UrlFrontier)
             )
-
-        conflict_kwargs = {
-            "index_elements": [UrlFrontier.url, UrlFrontier.source_id, UrlFrontier.task_kind],
-            "set_": update_values,
-        }
-        if not force_recrawl:
-            conflict_kwargs["where"] = UrlFrontier.status.in_(normal_update_allowed_statuses)
-
-        stmt = (
-            insert(UrlFrontier)
-            .values(
-                url=url,
-                source_id=source_id,
-                task_kind=task_kind,
-                depth=depth,
-                priority=priority,
-                status=status,
-                scheduled_for=scheduled_for,
-                last_scheduled_at=now,
-            )
-            .on_conflict_do_update(**conflict_kwargs)
-            .returning(UrlFrontier)
-        )
-        result = self.session.execute(stmt)
-        self.session.commit()
-        return result.scalar_one()
+            result = self.session.execute(stmt)
+            if return_rows:
+                rows.append(result.scalar_one())
+        return rows
 
     def list_for_recrawl(self, source_id: int, limit: int, ready_at: datetime) -> Iterable[UrlFrontier]:
         stmt: Select[UrlFrontier] = (
@@ -95,7 +127,6 @@ class FrontierRepository:
         entry.scheduled_for = scheduled_for
         entry.last_scheduled_at = datetime.now(timezone.utc)
         self.session.add(entry)
-        self.session.commit()
         self.session.refresh(entry)
         return entry
 

@@ -34,18 +34,25 @@ def refresh_sitemap(
             ),
         )
     urls = discovery.discover_from_sitemap(source)
-    count = 0
-    for url in urls:
-        scheduler.frontier_repo.upsert_frontier_entry(
-            url=url,
-            source_id=source.id,
-            task_kind=TaskKind.SITEMAP_URLSET,
-            depth=1,
-            priority=source.priority,
-            status=FrontierStatus.SCHEDULED,
-            scheduled_for=None,
-        )
-        count += 1
+    payload = [
+        {
+            "url": url,
+            "source_id": source.id,
+            "task_kind": TaskKind.SITEMAP_URLSET,
+            "depth": 1,
+            "priority": source.priority,
+            "status": FrontierStatus.SCHEDULED,
+            "scheduled_for": None,
+        }
+        for url in urls
+    ]
+    count = len(payload)
+    if payload:
+        if scheduler.unit_of_work:
+            with scheduler.unit_of_work.transactional():
+                scheduler.frontier_repo.upsert_frontier_entries(payload)
+        else:
+            scheduler.frontier_repo.upsert_frontier_entries(payload)
     return schemas.OperationResponse(count=count, source_id=source_id, operation="refresh_sitemap")
 
 
