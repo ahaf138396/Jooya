@@ -3,7 +3,7 @@ import { fetchSourceDetail, fetchSourceStats, enableSource, disableSource, resch
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
-import type { SourceRead, StatsRead } from "../types";
+import type { SourceRead, StatsRead } from "../types/generated";
 
 const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 

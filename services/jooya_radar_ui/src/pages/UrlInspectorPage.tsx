@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { validateUrl } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
-import type { ValidationResponse } from "../types";
+import type { ValidationResponse } from "../types/generated";
 
 export default function UrlInspectorPage() {
   const [url, setUrl] = useState("");

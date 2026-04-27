@@ -11,7 +11,7 @@ import type {
   StatsRead,
   ValidationRequest,
   ValidationResponse,
-} from "../types";
+} from "../types/generated";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 

@@ -3,7 +3,7 @@ import { fetchSources, forceRecrawl, runSchedulerOnce } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
-import type { SourceRead, SchedulerRunResponse } from "../types";
+import type { SourceRead, SchedulerRunResponse } from "../types/generated";
 
 interface LogEntry extends SchedulerRunResponse {
   timestamp: string;
