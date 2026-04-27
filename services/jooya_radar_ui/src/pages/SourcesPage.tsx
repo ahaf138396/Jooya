@@ -11,7 +11,7 @@ import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
 import { PaginationControls } from "../components/PaginationControls";
-import type { SourceCreate, SourceKind, SourceRead } from "../types";
+import type { SourceCreate, SourceKind, SourceRead } from "../types/generated";
 
 const pageSizeOptions = [10, 25, 50];
 const kindBadge: Record<SourceKind, string> = {

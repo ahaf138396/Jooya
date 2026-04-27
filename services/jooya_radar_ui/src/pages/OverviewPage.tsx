@@ -5,7 +5,7 @@ import { MetricCard } from "../components/MetricCard";
 import { LoadingState } from "../components/LoadingState";
 import { ErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
-import type { SourceRead, StatsRead } from "../types";
+import type { SourceRead, StatsRead } from "../types/generated";
 
 interface SourceStatsRow {
   source: SourceRead;

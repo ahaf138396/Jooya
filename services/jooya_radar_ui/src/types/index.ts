@@ -1,2 +1,1 @@
-export * from "./radar";
-export {};
+export * from "./generated";

@@ -3,7 +3,7 @@ import { fetchSourceStatsList, fetchSources } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
-import type { SourceRead, StatsRead } from "../types";
+import type { SourceRead, StatsRead } from "../types/generated";
 
 export default function StatsPage() {
   const [rows, setRows] = useState<Array<{ source: SourceRead; stats?: StatsRead }>>([]);

@@ -3,7 +3,7 @@ import { fetchSources, refreshSeeds, refreshSitemap } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
-import type { SourceRead } from "../types";
+import type { SourceRead } from "../types/generated";
 
 export default function DiscoveryPage() {
   const [sources, setSources] = useState<SourceRead[]>([]);

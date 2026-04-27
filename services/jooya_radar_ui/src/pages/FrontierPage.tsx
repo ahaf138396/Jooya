@@ -3,7 +3,7 @@ import { fetchFrontierSample, fetchSources } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
-import type { FrontierEntry, FrontierStatus, SourceRead } from "../types";
+import type { FrontierEntry, FrontierStatus, SourceRead } from "../types/generated";
 
 const statusColors: Record<FrontierStatus, string> = {
   PENDING: "bg-gray-100 text-gray-700",
