@@ -6,6 +6,7 @@ import { LoadingState } from "../components/LoadingState";
 import { ErrorState } from "../components/ErrorState";
 import { PageHeader } from "../components/PageHeader";
 import type { SourceRead, StatsRead } from "../types/generated";
+import { isHealthyHealthz, isReadyReadyz } from "../utils/healthStatus";
 
 interface SourceStatsRow {
   source: SourceRead;
@@ -97,10 +98,10 @@ export default function OverviewPage() {
           title="Health"
           value={
             <div className="flex gap-2 text-sm">
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.healthz === "ok" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${isHealthyHealthz(healthStatus.healthz) ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
                 Healthz: {healthStatus.healthz}
               </span>
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.readyz === "ok" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${isReadyReadyz(healthStatus.readyz) ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
                 Readyz: {healthStatus.readyz}
               </span>
             </div>

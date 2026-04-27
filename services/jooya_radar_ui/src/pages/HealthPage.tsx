@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { healthz, readyz } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
+import { isHealthyHealthz, isReadyReadyz } from "../utils/healthStatus";
 
 export default function HealthPage() {
   const [health, setHealth] = useState<string | null>(null);
@@ -39,11 +40,11 @@ export default function HealthPage() {
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className={`rounded-lg border ${health === "ok" ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"} p-4 shadow-sm`}>
+        <div className={`rounded-lg border ${isHealthyHealthz(health) ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"} p-4 shadow-sm`}>
           <h3 className="text-base font-semibold text-gray-900">Health</h3>
           <p className="mt-2 text-sm font-medium text-gray-800">{health === null ? "Unknown" : health}</p>
         </div>
-        <div className={`rounded-lg border ${ready === "ok" ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"} p-4 shadow-sm`}>
+        <div className={`rounded-lg border ${isReadyReadyz(ready) ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"} p-4 shadow-sm`}>
           <h3 className="text-base font-semibold text-gray-900">Readiness</h3>
           <p className="mt-2 text-sm font-medium text-gray-800">{ready === null ? "Unknown" : ready}</p>
         </div>
