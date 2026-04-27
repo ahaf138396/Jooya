@@ -58,7 +58,11 @@ def refresh_sitemap(
 
 @router.post("/{source_id}/seed/refresh", response_model=schemas.OperationResponse, responses=ERROR_RESPONSES)
 def refresh_seeds(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
-    scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
+    if scheduler.unit_of_work:
+        with scheduler.unit_of_work.transactional():
+            scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
+    else:
+        scheduled = scheduler.schedule_seeds_for_source(source_id, remaining_global=scheduler.max_global_per_run)
     return schemas.OperationResponse(count=scheduled, source_id=source_id, operation="refresh_seed")
 
 

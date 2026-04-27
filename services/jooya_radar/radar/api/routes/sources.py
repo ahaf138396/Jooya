@@ -109,11 +109,19 @@ def reschedule_seeds(
     source_id: int,
     scheduler: SchedulerService = Depends(get_scheduler_service),
 ):
-    count = scheduler.schedule_seeds_for_source(
-        source_id=source_id,
-        now=datetime.now(timezone.utc),
-        remaining_global=scheduler.max_global_per_run,
-    )
+    if scheduler.unit_of_work:
+        with scheduler.unit_of_work.transactional():
+            count = scheduler.schedule_seeds_for_source(
+                source_id=source_id,
+                now=datetime.now(timezone.utc),
+                remaining_global=scheduler.max_global_per_run,
+            )
+    else:
+        count = scheduler.schedule_seeds_for_source(
+            source_id=source_id,
+            now=datetime.now(timezone.utc),
+            remaining_global=scheduler.max_global_per_run,
+        )
     return schemas.OperationResponse(count=count, source_id=source_id, operation="reschedule_seeds")
 
 
