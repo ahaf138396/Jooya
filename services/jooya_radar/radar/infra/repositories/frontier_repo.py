@@ -62,16 +62,35 @@ class FrontierRepository:
             FrontierStatus.FAILED,
             FrontierStatus.SKIPPED_ROBOTS,
         ]
-        rows: list[UrlFrontier] = []
+        grouped_entries: dict[bool, list[dict]] = {False: [], True: []}
         for entry in entries:
-            force_recrawl = entry.get("force_recrawl", False)
-            update_values = {
-                "status": entry["status"],
-                "priority": entry["priority"],
-                "scheduled_for": entry.get("scheduled_for"),
-                "last_scheduled_at": now,
-            }
+            grouped_entries[entry.get("force_recrawl", False)].append(entry)
 
+        rows: list[UrlFrontier] = []
+        for force_recrawl, batch in grouped_entries.items():
+            if not batch:
+                continue
+
+            insert_rows = [
+                {
+                    "url": entry["url"],
+                    "source_id": entry["source_id"],
+                    "task_kind": entry["task_kind"],
+                    "depth": entry["depth"],
+                    "priority": entry["priority"],
+                    "status": entry["status"],
+                    "scheduled_for": entry.get("scheduled_for"),
+                    "last_scheduled_at": now,
+                }
+                for entry in batch
+            ]
+            base_insert = insert(UrlFrontier).values(insert_rows)
+            update_values = {
+                "priority": base_insert.excluded.priority,
+                "scheduled_for": base_insert.excluded.scheduled_for,
+                "last_scheduled_at": base_insert.excluded.last_scheduled_at,
+            }
+            conflict_kwargs = {"index_elements": [UrlFrontier.url, UrlFrontier.source_id, UrlFrontier.task_kind]}
             if force_recrawl:
                 update_values.update(
                     {
@@ -82,32 +101,17 @@ class FrontierRepository:
                         "error_category": None,
                     }
                 )
-
-            conflict_kwargs = {
-                "index_elements": [UrlFrontier.url, UrlFrontier.source_id, UrlFrontier.task_kind],
-                "set_": update_values,
-            }
-            if not force_recrawl:
+            else:
+                update_values["status"] = base_insert.excluded.status
                 conflict_kwargs["where"] = UrlFrontier.status.in_(normal_update_allowed_statuses)
 
-            stmt = (
-                insert(UrlFrontier)
-                .values(
-                    url=entry["url"],
-                    source_id=entry["source_id"],
-                    task_kind=entry["task_kind"],
-                    depth=entry["depth"],
-                    priority=entry["priority"],
-                    status=entry["status"],
-                    scheduled_for=entry.get("scheduled_for"),
-                    last_scheduled_at=now,
-                )
-                .on_conflict_do_update(**conflict_kwargs)
-                .returning(UrlFrontier)
-            )
+            stmt = base_insert.on_conflict_do_update(set_=update_values, **conflict_kwargs)
+            if return_rows:
+                stmt = stmt.returning(UrlFrontier)
+
             result = self.session.execute(stmt)
             if return_rows:
-                rows.append(result.scalar_one())
+                rows.extend(result.scalars().all())
         return rows
 
     def list_for_recrawl(self, source_id: int, limit: int, ready_at: datetime) -> Iterable[UrlFrontier]:
