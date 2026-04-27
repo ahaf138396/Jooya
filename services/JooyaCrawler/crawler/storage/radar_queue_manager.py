@@ -9,32 +9,24 @@ from typing import Optional
 import asyncpg
 from loguru import logger
 
+from crawler.contracts.radar_enums import ErrorCategory, FrontierStatus, TaskKind
 from crawler.utils.db_utils import to_postgres_dsn
 from crawler.utils.env_loader import load_environment
 from crawler.utils.url_utils import normalize_url
 
 
-STATUS_SCHEDULED = "SCHEDULED"
-STATUS_IN_PROGRESS = "IN_PROGRESS"
-STATUS_DONE = "DONE"
-STATUS_FAILED = "FAILED"
+STATUS_SCHEDULED = FrontierStatus.SCHEDULED.value
+STATUS_IN_PROGRESS = FrontierStatus.IN_PROGRESS.value
+STATUS_DONE = FrontierStatus.DONE.value
+STATUS_FAILED = FrontierStatus.FAILED.value
 
-TASK_KIND_PAGE = "PAGE"
-TASK_KIND_SITEMAP_INDEX = "SITEMAP_INDEX"
-TASK_KIND_SITEMAP_URLSET = "SITEMAP_URLSET"
+TASK_KIND_PAGE = TaskKind.PAGE.value
+TASK_KIND_SITEMAP_INDEX = TaskKind.SITEMAP_INDEX.value
+TASK_KIND_SITEMAP_URLSET = TaskKind.SITEMAP_URLSET.value
 SITEMAP_TASK_KINDS = {TASK_KIND_SITEMAP_INDEX, TASK_KIND_SITEMAP_URLSET}
 DEFAULT_SITEMAP_PRIORITY = 100
 
-# Must match Postgres enum `errorcategory` values
-ALLOWED_ERROR_CATEGORIES = {
-    "NETWORK",
-    "ROBOTS",
-    "TIMEOUT",
-    "HTTP_ERROR",
-    "DNS",
-    "INVALID_MIME",
-    "UNEXPECTED",
-}
+ALLOWED_ERROR_CATEGORIES = {category.value for category in ErrorCategory}
 
 SCHEMA_PREFLIGHT_DEPENDENCIES = {
     "urls_frontier": "table public.urls_frontier",
@@ -77,7 +69,7 @@ def _normalize_error_category(error_category: Optional[str]) -> Optional[str]:
     if normalized in ALLOWED_ERROR_CATEGORIES:
         return normalized
 
-    return "UNEXPECTED"
+    return ErrorCategory.UNEXPECTED.value
 
 
 @dataclass
