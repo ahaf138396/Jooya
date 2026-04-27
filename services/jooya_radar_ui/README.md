@@ -30,6 +30,25 @@ To embed the UI into an existing Vite shell instead, copy the `src/` folder plus
 | --- | --- | --- |
 | `VITE_BASE_URL` | بله (در deploy) | آدرس Radar backend برای proxy یا فراخوانی API. در Compose برابر `http://radar:8000` است. |
 
+
+## API type generation
+برای همگام‌سازی typeهای TypeScript با contract بک‌اند:
+
+```bash
+npm run generate:types
+```
+
+- ورودی: `../../contracts/api/v1/openapi.json`
+- خروجی: `src/types/generated/radar.ts`
+- این مرحله به `npm run build` متصل است و قبل از build اجرا می‌شود.
+- برای اعتبارسنجی CI/محلی از عدم drift بین contract و فایل generated از دستور زیر استفاده کنید:
+
+```bash
+npm run check:types
+```
+
+در صورت وجود اختلاف، command با خطا متوقف می‌شود تا فایل generated دوباره تولید و commit شود.
+
 ## Production build
 ```bash
 npm run build
