@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from radar.api.deps import get_db
+from radar.api.deps import get_db, get_scheduler_service
 from radar.config import Settings
 from radar.domain.services.scheduler_service import SchedulerService
 from radar.main import create_app
@@ -16,6 +16,21 @@ class _TrackingClient:
 
     def close(self):
         type(self).closed += 1
+
+
+class _FakeSession:
+    def in_transaction(self):
+        return False
+
+    def begin(self):
+        class _BeginContext:
+            def __enter__(self):
+                return None
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        return _BeginContext()
 
 
 def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monkeypatch):
@@ -34,7 +49,7 @@ def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monk
     monkeypatch.setattr(SchedulerService, "schedule_seeds_for_source", lambda self, *args, **kwargs: 3)
 
     app = create_app(Settings())
-    app.dependency_overrides[get_db] = lambda: object()
+    app.dependency_overrides[get_db] = lambda: _FakeSession()
     client = TestClient(app)
 
     run_once = client.post("/api/radar/v1/scheduler/run-once")
@@ -56,3 +71,64 @@ def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monk
 
     assert _TrackingClient.created == 4
     assert _TrackingClient.closed == 4
+
+
+class _TrackingUnitOfWork:
+    entered = 0
+    exited = 0
+    active = False
+
+    def transactional(self):
+        class _TxContext:
+            def __enter__(ctx_self):
+                _TrackingUnitOfWork.entered += 1
+                _TrackingUnitOfWork.active = True
+
+            def __exit__(ctx_self, exc_type, exc, tb):
+                _TrackingUnitOfWork.active = False
+                _TrackingUnitOfWork.exited += 1
+
+        return _TxContext()
+
+
+class _SchedulerWithUoW:
+    def __init__(self):
+        self.unit_of_work = _TrackingUnitOfWork()
+        self.max_global_per_run = 100
+        self.schedule_calls: list[dict] = []
+
+    def schedule_seeds_for_source(self, source_id: int, **kwargs) -> int:
+        self.schedule_calls.append(
+            {
+                "source_id": source_id,
+                "inside_uow": _TrackingUnitOfWork.active,
+                "kwargs": kwargs,
+            }
+        )
+        return 4
+
+
+def test_refresh_and_reschedule_seeds_run_inside_unit_of_work():
+    _TrackingUnitOfWork.entered = 0
+    _TrackingUnitOfWork.exited = 0
+    _TrackingUnitOfWork.active = False
+
+    scheduler = _SchedulerWithUoW()
+    app = create_app(Settings())
+    app.dependency_overrides[get_db] = lambda: object()
+    app.dependency_overrides[get_scheduler_service] = lambda: scheduler
+    client = TestClient(app)
+
+    refresh_seeds = client.post("/api/radar/v1/discovery/12/seed/refresh")
+    reschedule_seeds = client.post("/api/radar/v1/sources/12/reschedule-seeds")
+
+    assert refresh_seeds.status_code == 200
+    assert refresh_seeds.json() == {"count": 4, "source_id": 12, "operation": "refresh_seed", "status": "ok"}
+
+    assert reschedule_seeds.status_code == 200
+    assert reschedule_seeds.json() == {"count": 4, "source_id": 12, "operation": "reschedule_seeds", "status": "ok"}
+
+    assert _TrackingUnitOfWork.entered == 2
+    assert _TrackingUnitOfWork.exited == 2
+    assert len(scheduler.schedule_calls) == 2
+    assert all(call["inside_uow"] for call in scheduler.schedule_calls)
