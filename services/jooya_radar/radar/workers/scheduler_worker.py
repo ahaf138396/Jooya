@@ -10,6 +10,7 @@ from radar.domain.services.scheduler_service import SchedulerService
 from radar.infra.db import SessionLocal
 from radar.infra.repositories.frontier_repo import FrontierRepository
 from radar.infra.repositories.sources_repo import SourcesRepository
+from radar.infra.unit_of_work import UnitOfWork
 
 
 def main() -> None:
@@ -28,6 +29,7 @@ def main() -> None:
                     max_frontier_per_source=settings.radar_max_frontier_per_source,
                     max_global_per_run=settings.radar_scheduler_global_limit_per_run,
                     worker_concurrency_hint=settings.radar_worker_concurrency_hint,
+                    unit_of_work=UnitOfWork(session),
                 )
                 now = datetime.now(timezone.utc)
                 scheduler.run_scheduler_iteration(now, global_budget=settings.radar_scheduler_global_limit_per_run)

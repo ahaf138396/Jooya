@@ -9,8 +9,7 @@ from radar.domain.models import FrontierStatus, Source, TaskKind, UrlFrontier
 from radar.domain.services.discovery_service import DiscoveryService
 from radar.infra.repositories.frontier_repo import FrontierRepository
 from radar.infra.repositories.sources_repo import SourcesRepository
-from radar.utils.urls import get_host
-
+from radar.infra.unit_of_work import UnitOfWork
 logger = logging.getLogger(__name__)
 
 
@@ -26,6 +25,7 @@ class SchedulerService:
         max_frontier_per_source: int = 5000,
         max_global_per_run: int = 2000,
         worker_concurrency_hint: int = 1,
+        unit_of_work: UnitOfWork | None = None,
     ) -> None:
         self.sources_repo = sources_repo
         self.frontier_repo = frontier_repo
@@ -35,6 +35,7 @@ class SchedulerService:
         self.max_frontier_per_source = max_frontier_per_source
         self.max_global_per_run = max_global_per_run
         self.worker_concurrency_hint = worker_concurrency_hint
+        self.unit_of_work = unit_of_work
 
     def _available_budget(self, source_id: int, remaining_global: int) -> int:
         if remaining_global <= 0:
@@ -53,18 +54,20 @@ class SchedulerService:
             return 0
         seeds = self.discovery_service.generate_seed_urls(source)[: self.max_seeds_per_run]
         seeds = seeds[:available]
-        scheduled = 0
-        for seed in seeds:
-            self.frontier_repo.upsert_frontier_entry(
-                url=seed,
-                source_id=source.id,
-                task_kind=TaskKind.PAGE,
-                depth=0,
-                priority=source.priority,
-                status=FrontierStatus.SCHEDULED,
-                scheduled_for=now,
-            )
-            scheduled += 1
+        payload = [
+            {
+                "url": seed,
+                "source_id": source.id,
+                "task_kind": TaskKind.PAGE,
+                "depth": 0,
+                "priority": source.priority,
+                "status": FrontierStatus.SCHEDULED,
+                "scheduled_for": now,
+            }
+            for seed in seeds
+        ]
+        scheduled = len(payload)
+        self.frontier_repo.upsert_frontier_entries(payload, now=now)
         if scheduled:
             logger.info(
                 "Seeds scheduled",
@@ -97,17 +100,31 @@ class SchedulerService:
         sources = self.sources_repo.list(is_active=True)
         scheduled_count = 0
         remaining_global = self.max_global_per_run if global_budget is None else min(global_budget, self.max_global_per_run)
-        for source in sources:
-            if remaining_global <= 0:
-                break
-            seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global)
-            remaining_global -= seeds_scheduled
-            scheduled_count += seeds_scheduled
-            if remaining_global <= 0:
-                break
-            recrawl_scheduled = self.schedule_recrawl_for_source(source, now, remaining_global=remaining_global)
-            remaining_global -= recrawl_scheduled
-            scheduled_count += recrawl_scheduled
+        if self.unit_of_work:
+            with self.unit_of_work.transactional():
+                for source in sources:
+                    if remaining_global <= 0:
+                        break
+                    seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global)
+                    remaining_global -= seeds_scheduled
+                    scheduled_count += seeds_scheduled
+                    if remaining_global <= 0:
+                        break
+                    recrawl_scheduled = self.schedule_recrawl_for_source(source, now, remaining_global=remaining_global)
+                    remaining_global -= recrawl_scheduled
+                    scheduled_count += recrawl_scheduled
+        else:
+            for source in sources:
+                if remaining_global <= 0:
+                    break
+                seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global)
+                remaining_global -= seeds_scheduled
+                scheduled_count += seeds_scheduled
+                if remaining_global <= 0:
+                    break
+                recrawl_scheduled = self.schedule_recrawl_for_source(source, now, remaining_global=remaining_global)
+                remaining_global -= recrawl_scheduled
+                scheduled_count += recrawl_scheduled
         logger.info(
             "Scheduler iteration complete",
             extra={
@@ -140,18 +157,20 @@ class SchedulerService:
             seen.add(item)
             deduped_discovered.append(item)
 
-        scheduled = 0
-        for url, task_kind in deduped_discovered[:available]:
-            self.frontier_repo.upsert_frontier_entry(
-                url=url,
-                source_id=source.id,
-                task_kind=task_kind,
-                depth=1,
-                priority=source.priority,
-                status=FrontierStatus.SCHEDULED,
-                scheduled_for=now,
-            )
-            scheduled += 1
+        payload = [
+            {
+                "url": url,
+                "source_id": source.id,
+                "task_kind": task_kind,
+                "depth": 1,
+                "priority": source.priority,
+                "status": FrontierStatus.SCHEDULED,
+                "scheduled_for": now,
+            }
+            for url, task_kind in deduped_discovered[:available]
+        ]
+        scheduled = len(payload)
+        self.frontier_repo.upsert_frontier_entries(payload, now=now)
         if scheduled:
             logger.info(
                 "Periodic discovery refresh",
@@ -164,12 +183,21 @@ class SchedulerService:
         sources = self.sources_repo.list(is_active=True)
         remaining_global = self.max_global_per_run if global_budget is None else min(global_budget, self.max_global_per_run)
         scheduled = 0
-        for source in sources:
-            if remaining_global <= 0:
-                break
-            count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global)
-            scheduled += count
-            remaining_global -= count
+        if self.unit_of_work:
+            with self.unit_of_work.transactional():
+                for source in sources:
+                    if remaining_global <= 0:
+                        break
+                    count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global)
+                    scheduled += count
+                    remaining_global -= count
+        else:
+            for source in sources:
+                if remaining_global <= 0:
+                    break
+                count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global)
+                scheduled += count
+                remaining_global -= count
         return {"sources": len(sources), "scheduled": scheduled, "remaining_global": remaining_global}
 
     def force_recrawl(self, source_id: int, now: datetime, limit: int = 100) -> int:
@@ -177,18 +205,20 @@ class SchedulerService:
         if not source:
             return 0
         entries = self.frontier_repo.list_for_recrawl(source_id, limit, now)
-        count = 0
-        for entry in entries:
-            self.frontier_repo.upsert_frontier_entry(
-                url=entry.url,
-                source_id=entry.source_id,
-                task_kind=entry.task_kind,
-                depth=entry.depth,
-                priority=entry.priority,
-                status=FrontierStatus.SCHEDULED,
-                scheduled_for=now,
-                force_recrawl=True,
-            )
-            count += 1
+        payload = [
+            {
+                "url": entry.url,
+                "source_id": entry.source_id,
+                "task_kind": entry.task_kind,
+                "depth": entry.depth,
+                "priority": entry.priority,
+                "status": FrontierStatus.SCHEDULED,
+                "scheduled_for": now,
+                "force_recrawl": True,
+            }
+            for entry in entries
+        ]
+        count = len(payload)
+        self.frontier_repo.upsert_frontier_entries(payload, now=now)
         logger.info("Force recrawl", extra={"source_id": source_id, "count": count})
         return count
