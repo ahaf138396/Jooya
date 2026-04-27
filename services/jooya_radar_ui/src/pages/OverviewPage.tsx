@@ -17,7 +17,7 @@ export default function OverviewPage() {
   const [statsMap, setStatsMap] = useState<Record<number, StatsRead>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [healthStatus, setHealthStatus] = useState<{ healthz: boolean; readyz: boolean }>({ healthz: false, readyz: false });
+  const [healthStatus, setHealthStatus] = useState<{ healthz: string; readyz: string }>({ healthz: "unknown", readyz: "unknown" });
 
   const loadData = async () => {
     try {
@@ -33,11 +33,8 @@ export default function OverviewPage() {
       }, {} as Record<number, StatsRead>);
       setStatsMap(statsObject);
 
-      const [h, r] = await Promise.all([
-        healthz().then(() => true).catch(() => false),
-        readyz().then(() => true).catch(() => false),
-      ]);
-      setHealthStatus({ healthz: h, readyz: r });
+      const [h, r] = await Promise.all([healthz(), readyz()]);
+      setHealthStatus({ healthz: h.status, readyz: r.status });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboard");
     } finally {
@@ -100,11 +97,11 @@ export default function OverviewPage() {
           title="Health"
           value={
             <div className="flex gap-2 text-sm">
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.healthz ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                Healthz
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.healthz === "ok" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                Healthz: {healthStatus.healthz}
               </span>
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.readyz ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                Readyz
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${healthStatus.readyz === "ok" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                Readyz: {healthStatus.readyz}
               </span>
             </div>
           }

@@ -2,6 +2,9 @@
 import type {
   FrontierEntry,
   FrontierStatus,
+  HealthResponse,
+  OperationResponse,
+  ReadyResponse,
   SchedulerRunResponse,
   SourceCreate,
   SourceKind,
@@ -75,25 +78,6 @@ async function handleResponse<T>(response: Response): Promise<T> {
   }
 }
 
-function parseSourceListResponse(payload: unknown): SourceListResponse {
-  const data = (payload ?? {}) as Partial<SourceListResponse> & {
-    total_count?: number;
-    page?: number;
-    page_size?: number;
-  };
-  if (data.meta) return data as SourceListResponse;
-
-  return {
-    items: Array.isArray(data.items) ? data.items : [],
-    meta: {
-      page: data.page ?? 1,
-      page_size: data.page_size ?? 20,
-      total: data.total_count ?? 0,
-      has_next: (data.page ?? 1) * (data.page_size ?? 20) < (data.total_count ?? 0),
-    },
-  };
-}
-
 export async function fetchSources(params?: {
   is_active?: boolean | null;
   kind?: SourceKind | null;
@@ -105,8 +89,7 @@ export async function fetchSources(params?: {
   if (params?.kind) query.set("kind", params.kind);
   if (params?.page) query.set("page", String(params.page));
   if (params?.page_size) query.set("page_size", String(params.page_size));
-  const response = await request<unknown>(`/api/radar/v1/sources${query.toString() ? `?${query}` : ""}`);
-  return parseSourceListResponse(response);
+  return request<SourceListResponse>(`/api/radar/v1/sources${query.toString() ? `?${query}` : ""}`);
 }
 
 export async function createSource(payload: SourceCreate): Promise<SourceRead> {
@@ -133,8 +116,8 @@ export async function disableSource(sourceId: number): Promise<SourceRead> {
   return request<SourceRead>(`/api/radar/v1/sources/${sourceId}/disable`, { method: "POST" });
 }
 
-export async function rescheduleSeeds(sourceId: number): Promise<void> {
-  return request<void>(`/api/radar/v1/sources/${sourceId}/reschedule-seeds`, { method: "POST" });
+export async function rescheduleSeeds(sourceId: number): Promise<OperationResponse> {
+  return request<OperationResponse>(`/api/radar/v1/sources/${sourceId}/reschedule-seeds`, { method: "POST" });
 }
 
 export async function fetchSourceDetail(sourceId: number): Promise<SourceRead> {
@@ -165,18 +148,18 @@ export async function runSchedulerOnce(): Promise<SchedulerRunResponse> {
   return request<SchedulerRunResponse>(`/api/radar/v1/scheduler/run-once`, { method: "POST" });
 }
 
-export async function forceRecrawl(sourceId: number): Promise<void> {
-  return request<void>(`/api/radar/v1/scheduler/source/${sourceId}/force-recrawl`, {
+export async function forceRecrawl(sourceId: number): Promise<OperationResponse> {
+  return request<OperationResponse>(`/api/radar/v1/scheduler/source/${sourceId}/force-recrawl`, {
     method: "POST",
   });
 }
 
-export async function refreshSitemap(sourceId: number): Promise<void> {
-  return request<void>(`/api/radar/v1/discovery/${sourceId}/sitemap/refresh`, { method: "POST" });
+export async function refreshSitemap(sourceId: number): Promise<OperationResponse> {
+  return request<OperationResponse>(`/api/radar/v1/discovery/${sourceId}/sitemap/refresh`, { method: "POST" });
 }
 
-export async function refreshSeeds(sourceId: number): Promise<void> {
-  return request<void>(`/api/radar/v1/discovery/${sourceId}/seed/refresh`, { method: "POST" });
+export async function refreshSeeds(sourceId: number): Promise<OperationResponse> {
+  return request<OperationResponse>(`/api/radar/v1/discovery/${sourceId}/seed/refresh`, { method: "POST" });
 }
 
 export async function validateUrl(body: ValidationRequest): Promise<ValidationResponse> {
@@ -187,10 +170,10 @@ export async function validateUrl(body: ValidationRequest): Promise<ValidationRe
   });
 }
 
-export async function healthz(): Promise<void> {
-  return request<void>(`/api/radar/v1/healthz`);
+export async function healthz(): Promise<HealthResponse> {
+  return request<HealthResponse>(`/api/radar/v1/healthz`);
 }
 
-export async function readyz(): Promise<void> {
-  return request<void>(`/api/radar/v1/readyz`);
+export async function readyz(): Promise<ReadyResponse> {
+  return request<ReadyResponse>(`/api/radar/v1/readyz`);
 }

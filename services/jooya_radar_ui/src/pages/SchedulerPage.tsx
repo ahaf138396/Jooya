@@ -43,8 +43,8 @@ export default function SchedulerPage() {
 
   const handleForceRecrawl = async () => {
     if (!selectedSource) return;
-    await forceRecrawl(selectedSource);
-    setMessage("Force recrawl triggered for selected source");
+    const res = await forceRecrawl(selectedSource);
+    setMessage(`${res.operation} → ${res.status} (count: ${res.count})`);
   };
 
   if (loading) return <LoadingState label="Loading scheduler controls…" />;
