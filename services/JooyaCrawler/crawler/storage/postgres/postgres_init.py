@@ -20,6 +20,9 @@ async def _ensure_page_metadata_columns() -> None:
         ("language_token_purity", "DOUBLE PRECISION"),
         ("language_script_consistency", "DOUBLE PRECISION"),
         ("language_gate_triggered", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("spam_score", "DOUBLE PRECISION"),
+        ("spam_flags", "JSONB"),
+        ("spam_gate_triggered", "BOOLEAN NOT NULL DEFAULT FALSE"),
     )
 
     for column_name, sql_type in column_defs:
