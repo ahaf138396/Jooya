@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "npm run generate:types && tsc -b && vite build",
     "preview": "vite preview",
-    "generate:types": "openapi-typescript ../../contracts/api/v1/openapi.json -o src/types/generated/radar.ts",
+    "generate:types": "openapi-typescript ./contracts/api/v1/openapi.json -o src/types/generated/radar.ts",
     "check:types": "npm run generate:types && npm run check:manual-types && git diff --exit-code -- src/types/generated/radar.ts",
     "check:manual-types": "test ! -f src/types/radar.ts && ! rg -n \"from ['\\\"]([^'\\\"]+/)?types/radar['\\\"]\" src"
   },

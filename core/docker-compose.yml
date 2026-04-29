@@ -53,6 +53,8 @@ services:
       RADAR_HOST: ${RADAR_HOST}
       RADAR_PORT: ${RADAR_PORT}
       LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
     networks:
       - backend_net
       - radar_net
@@ -74,86 +76,37 @@ services:
     networks:
       - radar_net
 
-  # -----------------------------
-  # OpenSearch (Search Engine)
-  # -----------------------------
-  opensearch:
-    image: opensearchproject/opensearch:2.15.0
-    container_name: jooya_opensearch
-    env_file:
-      - .env
-    environment:
-      discovery.type: single-node
-      bootstrap.memory_lock: "true"
-      OPENSEARCH_JAVA_OPTS: "-Xms4g -Xmx4g"
-      plugins.security.disabled: "true"
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    volumes:
-      - /opt/jooya/data/opensearch:/usr/share/opensearch/data
-    networks:
-      - search_net
-      - backend_net
-    ports:
-      - "9200:9200"
-      - "9600:9600"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 1
 
-
-  opensearch-dashboards:
-    image: opensearchproject/opensearch-dashboards:2.15.0
-    container_name: jooya_opensearch_dashboards
-    environment:
-      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
-      DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
-    depends_on:
-      opensearch:
-        condition: service_healthy
-    ports:
-      - "5601:5601"
-    networks:
-      - search_net
-  
   # -----------------------------
   # Crawler Service
   # -----------------------------
-  #crawler:
-  #  build:
-  #    context: ../services/JooyaCrawler/
-  #  container_name: jooya_crawler
-  #  restart: unless-stopped
-  #  environment:
+  crawler:
+    build:
+      context: ../services/JooyaCrawler/
+    container_name: jooya_crawler
+    restart: unless-stopped
+    environment:
 
-  #    POSTGRES_HOST: ${POSTGRES_HOST}
-  #    POSTGRES_PORT: ${POSTGRES_PORT}
-  #    POSTGRES_USER: ${POSTGRES_USER}
-  #    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-  #    POSTGRES_DB: ${POSTGRES_DB}
-  #    POSTGRES_URL: ${POSTGRES_URL}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_URL: ${POSTGRES_URL}
 
-  #    DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
 
-  #    RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
+      MONGO_URL: ${MONGO_URL}
 
-  #    MONGO_URL: ${MONGO_URL}
+      WORKERS: ${WORKERS}
 
-  #   WORKERS: ${WORKERS}
+      DEPTH: ${MAX_DEPTH}
 
-  #    DEPTH: ${MAX_DEPTH}
+      CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
 
-  #   CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
-
-  #  networks:
-  #    - backend_net
+    networks:
+      - backend_net
 
   prometheus:
     image: prom/prometheus:v2.51.2
