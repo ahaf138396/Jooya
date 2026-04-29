@@ -18,12 +18,15 @@ def test_init_postgres_uses_postgres_components_when_url_missing(monkeypatch):
 
     init_mock = AsyncMock()
     generate_mock = AsyncMock()
+    ensure_columns_mock = AsyncMock()
     monkeypatch.setattr(postgres_init.Tortoise, "init", init_mock)
     monkeypatch.setattr(postgres_init.Tortoise, "generate_schemas", generate_mock)
+    monkeypatch.setattr(postgres_init, "_ensure_page_metadata_columns", ensure_columns_mock)
 
     asyncio.run(postgres_init.init_postgres())
 
     init_mock.assert_awaited_once()
+    ensure_columns_mock.assert_awaited_once()
     kwargs = init_mock.await_args.kwargs
     assert kwargs["db_url"] == "asyncpg://crawler:secret@db:5433/crawler_db"
 
@@ -43,3 +46,19 @@ def test_init_postgres_raises_when_no_database_config(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Database configuration is missing"):
         asyncio.run(postgres_init.init_postgres())
+
+
+def test_ensure_page_metadata_columns_executes_additive_alters(monkeypatch):
+    execute_mock = AsyncMock()
+
+    class _Conn:
+        execute_script = execute_mock
+
+    monkeypatch.setattr(postgres_init.Tortoise, "get_connection", lambda _name: _Conn())
+
+    asyncio.run(postgres_init._ensure_page_metadata_columns())
+
+    scripts = [call.args[0] for call in execute_mock.await_args_list]
+    assert len(scripts) == 4
+    assert all("ALTER TABLE IF EXISTS page_metadata" in script for script in scripts)
+    assert any("ADD COLUMN IF NOT EXISTS language_confidence" in script for script in scripts)

@@ -6,6 +6,31 @@ from crawler.utils.db_utils import to_asyncpg_dsn
 from crawler.utils.env_loader import load_environment
 
 
+async def _ensure_page_metadata_columns() -> None:
+    """
+    Backfill additive columns that may be missing on existing deployments.
+
+    `generate_schemas(safe=True)` does not alter existing tables, but it does try
+    to create indexes declared in models. If a newly indexed column is missing in
+    an older database, schema generation crashes with UndefinedColumnError.
+    """
+    # Keep this list additive-only and idempotent.
+    column_defs: tuple[tuple[str, str], ...] = (
+        ("language_confidence", "DOUBLE PRECISION"),
+        ("language_token_purity", "DOUBLE PRECISION"),
+        ("language_script_consistency", "DOUBLE PRECISION"),
+        ("language_gate_triggered", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    )
+
+    for column_name, sql_type in column_defs:
+        await Tortoise.get_connection("default").execute_script(
+            f"""
+            ALTER TABLE IF EXISTS page_metadata
+            ADD COLUMN IF NOT EXISTS {column_name} {sql_type};
+            """
+        )
+
+
 async def init_postgres() -> None:
     """
     اتصال به PostgreSQL و ساخت/بررسی جداول.
@@ -54,5 +79,6 @@ async def init_postgres() -> None:
         },
     )
 
+    await _ensure_page_metadata_columns()
     await Tortoise.generate_schemas(safe=True)
     logger.info("PostgreSQL tables created or verified.")
