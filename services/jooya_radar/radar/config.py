@@ -54,7 +54,14 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in stripped.split(",") if origin.strip()]
 
         if self.env.lower() in {"dev", "development", "local"}:
-            return ["http://localhost:5173", "http://127.0.0.1:5173"]
+            return [
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://localhost:4173",
+                "http://127.0.0.1:4173",
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+            ]
         return []
 
 
