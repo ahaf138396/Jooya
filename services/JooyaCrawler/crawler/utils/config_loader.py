@@ -39,6 +39,12 @@ class Config(BaseSettings):
     language_purity_min_confidence: float = 0.35
     language_policy_mode: str = "downgrade"
     near_dup_threshold: float = 0.92
+    lag_soft_limit: int = 200
+    lag_hard_limit: int = 1000
+    lag_failsafe_limit: int = 3000
+    backpressure_soft_sleep_seconds: float = 0.5
+    backpressure_hard_sleep_seconds: float = 2.0
+    backpressure_failsafe_sleep_seconds: float = 5.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -264,6 +270,27 @@ def load_config() -> Config:
     ).strip().lower()
 
     near_dup_threshold = crawler_settings.get("near_dup_threshold", 0.92)
+
+    lag_soft_limit = int(crawler_settings.get("lag_soft_limit", 200))
+    lag_hard_limit = int(crawler_settings.get("lag_hard_limit", 1000))
+    lag_failsafe_limit = int(crawler_settings.get("lag_failsafe_limit", 3000))
+    backpressure_soft_sleep_seconds = float(crawler_settings.get("backpressure_soft_sleep_seconds", 0.5))
+    backpressure_hard_sleep_seconds = float(crawler_settings.get("backpressure_hard_sleep_seconds", 2.0))
+    backpressure_failsafe_sleep_seconds = float(crawler_settings.get("backpressure_failsafe_sleep_seconds", 5.0))
+
+    lag_soft_limit = int(os.getenv("LAG_SOFT_LIMIT", lag_soft_limit))
+    lag_hard_limit = int(os.getenv("LAG_HARD_LIMIT", lag_hard_limit))
+    lag_failsafe_limit = int(os.getenv("LAG_FAILSAFE_LIMIT", lag_failsafe_limit))
+    backpressure_soft_sleep_seconds = float(os.getenv("BACKPRESSURE_SOFT_SLEEP_SECONDS", backpressure_soft_sleep_seconds))
+    backpressure_hard_sleep_seconds = float(os.getenv("BACKPRESSURE_HARD_SLEEP_SECONDS", backpressure_hard_sleep_seconds))
+    backpressure_failsafe_sleep_seconds = float(os.getenv("BACKPRESSURE_FAILSAFE_SLEEP_SECONDS", backpressure_failsafe_sleep_seconds))
+
+    lag_soft_limit = max(1, lag_soft_limit)
+    lag_hard_limit = max(lag_soft_limit + 1, lag_hard_limit)
+    lag_failsafe_limit = max(lag_hard_limit + 1, lag_failsafe_limit)
+    backpressure_soft_sleep_seconds = max(0.0, backpressure_soft_sleep_seconds)
+    backpressure_hard_sleep_seconds = max(backpressure_soft_sleep_seconds, backpressure_hard_sleep_seconds)
+    backpressure_failsafe_sleep_seconds = max(backpressure_hard_sleep_seconds, backpressure_failsafe_sleep_seconds)
     near_dup_threshold_env = os.getenv("NEAR_DUP_THRESHOLD")
     if near_dup_threshold_env is not None:
         try:
@@ -298,6 +325,12 @@ def load_config() -> Config:
         language_purity_min_confidence=max(0.0, min(1.0, language_purity_min_confidence)),
         language_policy_mode=language_policy_mode,
         near_dup_threshold=max(0.0, min(1.0, near_dup_threshold)),
+        lag_soft_limit=lag_soft_limit,
+        lag_hard_limit=lag_hard_limit,
+        lag_failsafe_limit=lag_failsafe_limit,
+        backpressure_soft_sleep_seconds=backpressure_soft_sleep_seconds,
+        backpressure_hard_sleep_seconds=backpressure_hard_sleep_seconds,
+        backpressure_failsafe_sleep_seconds=backpressure_failsafe_sleep_seconds,
         **{k: v for k, v in file_data.items() if k != "crawler"},
     )
 

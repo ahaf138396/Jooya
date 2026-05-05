@@ -200,6 +200,12 @@ QUEUE_PENDING = Gauge(
     "Number of URLs waiting in queue"
 )
 
+
+BACKPRESSURE_LEVEL = Gauge(
+    "jooya_backpressure_level",
+    "Backpressure level derived from queue lag (0=normal, 1=soft, 2=hard, 3=failsafe)",
+)
+
 EXTRACTION_TEXT_HTML_RATIO = Histogram(
     "jooya_extraction_text_html_ratio",
     "Ratio of extracted text length to HTML length",
