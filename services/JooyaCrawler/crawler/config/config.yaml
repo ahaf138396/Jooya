@@ -19,3 +19,10 @@ crawler:
   language_purity_min_confidence: 0.35
   language_policy_mode: "downgrade"
   near_dup_threshold: 0.92
+
+  lag_soft_limit: 200
+  lag_hard_limit: 1000
+  lag_failsafe_limit: 3000
+  backpressure_soft_sleep_seconds: 0.5
+  backpressure_hard_sleep_seconds: 2.0
+  backpressure_failsafe_sleep_seconds: 5.0

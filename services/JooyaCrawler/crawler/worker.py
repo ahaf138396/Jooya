@@ -70,6 +70,7 @@ from crawler.monitoring.metrics_server import (
     ROBOTS_SKIPPED,
     UNIQUE_USEFUL_DOCS,
     USEFUL_DOCS_PER_DAY,
+    BACKPRESSURE_LEVEL,
 )
 
 # Global Executor (Ideally initialize this in main.py and pass to workers)
@@ -272,6 +273,12 @@ class Worker:
         self.language_purity_min_confidence = max(0.0, min(1.0, float(config.language_purity_min_confidence or 0.35)))
         self.language_policy_mode = (config.language_policy_mode or "downgrade").strip().lower()
         self.near_dup_threshold = max(0.0, min(1.0, float(config.near_dup_threshold or DEFAULT_NEAR_DUP_THRESHOLD)))
+        self.lag_soft_limit = int(config.lag_soft_limit)
+        self.lag_hard_limit = int(config.lag_hard_limit)
+        self.lag_failsafe_limit = int(config.lag_failsafe_limit)
+        self.bp_soft_sleep = float(config.backpressure_soft_sleep_seconds)
+        self.bp_hard_sleep = float(config.backpressure_hard_sleep_seconds)
+        self.bp_failsafe_sleep = float(config.backpressure_failsafe_sleep_seconds)
 
         if config.cuda_visible_devices:
             os.environ["CUDA_VISIBLE_DEVICES"] = config.cuda_visible_devices
@@ -333,6 +340,23 @@ class Worker:
             repeat_threshold=DOMAIN_FP_REPEAT_THRESHOLD,
         )
 
+
+    async def _apply_backpressure(self) -> None:
+        lag = await self.queue.count_scheduled()
+        if lag >= self.lag_failsafe_limit:
+            BACKPRESSURE_LEVEL.set(3)
+            await asyncio.sleep(self.bp_failsafe_sleep)
+            return
+        if lag >= self.lag_hard_limit:
+            BACKPRESSURE_LEVEL.set(2)
+            await asyncio.sleep(self.bp_hard_sleep)
+            return
+        if lag >= self.lag_soft_limit:
+            BACKPRESSURE_LEVEL.set(1)
+            await asyncio.sleep(self.bp_soft_sleep)
+            return
+        BACKPRESSURE_LEVEL.set(0)
+
     async def run(self):
         logger.info(f"{self.name} started.")
         async with httpx.AsyncClient(timeout=self.request_timeout, follow_redirects=True) as client:
@@ -340,6 +364,10 @@ class Worker:
             self.robots_handler = RobotsHandler(client, self.user_agent)
 
             while True:
+                try:
+                    await self._apply_backpressure()
+                except Exception:
+                    logger.exception(f"[{self.name}] Backpressure controller failed; continuing without throttle for this cycle.")
                 try:
                     task = await self.queue.dequeue_task()
                 except Exception:
