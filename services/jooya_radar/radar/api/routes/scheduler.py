@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from radar.api import schemas
-from radar.api.error_contracts import ERROR_RESPONSES
+from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
 from radar.api.deps import get_scheduler_service
-from radar.domain.services.scheduler_service import SchedulerService
+from radar.domain.services.scheduler_service import SchedulerService, SourceNotFoundError
 
 router = APIRouter(prefix="/scheduler", tags=["scheduler"])
 
@@ -19,7 +19,17 @@ def run_scheduler_once(scheduler: SchedulerService = Depends(get_scheduler_servi
     return schemas.SchedulerRunResponse(**result)
 
 
-@router.post("/source/{source_id}/force-recrawl", response_model=schemas.OperationResponse, responses=ERROR_RESPONSES)
+@router.post("/source/{source_id}/force-recrawl", response_model=schemas.OperationResponse, responses=with_not_found())
 def force_recrawl(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
-    count = scheduler.force_recrawl(source_id, datetime.now(timezone.utc))
+    try:
+        count = scheduler.force_recrawl(source_id, datetime.now(timezone.utc))
+    except SourceNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=build_error_detail(
+                "SOURCE_NOT_FOUND",
+                "Source not found.",
+                detail={"source_id": source_id},
+            ),
+        ) from None
     return schemas.OperationResponse(count=count, source_id=source_id, operation="force_recrawl")

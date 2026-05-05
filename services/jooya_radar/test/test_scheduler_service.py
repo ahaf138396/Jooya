@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from radar.domain.models import FrontierStatus, Source, SourceKind, TaskKind, UrlFrontier
-from radar.domain.services.scheduler_service import SchedulerService
+from radar.domain.services.scheduler_service import SchedulerService, SourceNotFoundError
 
 
 class FakeSourcesRepo:
@@ -307,3 +309,21 @@ def test_upsert_conflict_with_force_recrawl_resets_error_fields():
     assert updated.fail_count == 0
     assert updated.last_http_status is None
     assert updated.last_error_code is None
+
+
+def test_force_recrawl_raises_not_found_for_unknown_source():
+    scheduler = SchedulerService(FakeSourcesRepo([]), FakeFrontierRepo(), StubDiscoveryService())
+
+    with pytest.raises(SourceNotFoundError):
+        scheduler.force_recrawl(999, datetime.now(timezone.utc))
+
+
+def test_force_recrawl_logs_noop_when_no_candidates(caplog):
+    source = make_source(9)
+    scheduler = SchedulerService(FakeSourcesRepo([source]), FakeFrontierRepo(), StubDiscoveryService())
+
+    with caplog.at_level("INFO"):
+        count = scheduler.force_recrawl(source.id, datetime.now(timezone.utc))
+
+    assert count == 0
+    assert "Force recrawl no-op: no eligible recrawl candidates" in caplog.text

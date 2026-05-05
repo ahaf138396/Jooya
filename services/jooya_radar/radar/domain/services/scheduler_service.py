@@ -13,6 +13,10 @@ from radar.infra.unit_of_work import UnitOfWork
 logger = logging.getLogger(__name__)
 
 
+class SourceNotFoundError(ValueError):
+    """Raised when an operation references a source that does not exist."""
+
+
 class SchedulerService:
     def __init__(
         self,
@@ -203,7 +207,7 @@ class SchedulerService:
     def force_recrawl(self, source_id: int, now: datetime, limit: int = 100) -> int:
         source = self.sources_repo.get(source_id)
         if not source:
-            return 0
+            raise SourceNotFoundError(f"Source not found: {source_id}")
         entries = self.frontier_repo.list_for_recrawl(source_id, limit, now)
         payload = [
             {
@@ -220,5 +224,10 @@ class SchedulerService:
         ]
         count = len(payload)
         self.frontier_repo.upsert_frontier_entries(payload, now=now)
+        if count == 0:
+            logger.info(
+                "Force recrawl no-op: no eligible recrawl candidates",
+                extra={"source_id": source_id, "limit": limit},
+            )
         logger.info("Force recrawl", extra={"source_id": source_id, "count": count})
         return count
