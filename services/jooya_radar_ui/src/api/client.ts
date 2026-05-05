@@ -23,7 +23,28 @@ const getApiBaseUrl = () => {
   if (import.meta.env.DEV) return "";
 
   const envBase = (import.meta.env.VITE_BASE_URL ?? "").trim();
-  if (envBase) return envBase.replace(/\/+$/, "");
+  if (envBase) {
+    const normalized = envBase.replace(/\/+$/, "");
+
+    try {
+      const parsed = new URL(normalized);
+      const host = parsed.hostname.toLowerCase();
+      const isContainerOnlyHost =
+        host !== "localhost" &&
+        host !== "127.0.0.1" &&
+        host !== "::1" &&
+        !host.includes(".");
+
+      // In browser deployments, internal Docker DNS hosts (e.g. "radar")
+      // are not resolvable from the end-user network and break API calls.
+      // For those cases we force same-origin mode and rely on reverse proxy.
+      if (isContainerOnlyHost) return "";
+    } catch {
+      // If URL parsing fails, continue with the raw configured value.
+    }
+
+    return normalized;
+  }
 
   if (typeof window !== "undefined") {
     return window.location.origin.replace(/\/+$/, "");
