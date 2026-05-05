@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     env: str = Field(default="dev", alias="ENV")
     cors_allow_origins: str = Field(default="", alias="CORS_ALLOW_ORIGINS")
     cors_allow_credentials: bool = Field(default=True, alias="CORS_ALLOW_CREDENTIALS")
+    radar_admin_token: str = Field(default="", alias="RADAR_ADMIN_TOKEN")
+    radar_admin_protected_paths: str = Field(
+        default="/api/radar/v1/sources,/api/radar/v1/scheduler,/api/radar/v1/discovery,/api/radar/v1/debug",
+        alias="RADAR_ADMIN_PROTECTED_PATHS",
+    )
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -63,6 +68,15 @@ class Settings(BaseSettings):
                 "http://127.0.0.1:3000",
             ]
         return []
+
+    @property
+    def resolved_radar_admin_protected_paths(self) -> list[str]:
+        stripped = self.radar_admin_protected_paths.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            return [path.strip() for path in json.loads(stripped) if path.strip()]
+        return [path.strip() for path in stripped.split(",") if path.strip()]
 
 
 def normalize_database_url(dsn: str) -> str:

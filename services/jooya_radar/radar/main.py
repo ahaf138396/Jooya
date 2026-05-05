@@ -177,6 +177,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(stats.router, prefix=API_PREFIX)
     app.include_router(debug.router, prefix=API_PREFIX)
 
+    admin_protected_paths = tuple(settings.resolved_radar_admin_protected_paths)
+
+    @app.middleware("http")
+    async def admin_auth_middleware(request: Request, call_next):
+        path = request.url.path
+        is_admin_protected = any(path.startswith(protected_path) for protected_path in admin_protected_paths)
+
+        if is_admin_protected:
+            authorization = request.headers.get("Authorization")
+            expected_header = f"Bearer {settings.radar_admin_token}"
+            if not settings.radar_admin_token or authorization != expected_header:
+                payload = _build_error_response_payload(
+                    error_code="unauthorized",
+                    message="Unauthorized.",
+                    detail="Missing or invalid bearer token.",
+                    trace_id=_get_trace_id(request),
+                )
+                _record_api_error_event(request, status_code=401, payload=payload)
+                return JSONResponse(status_code=401, content=payload)
+
+        return await call_next(request)
+
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         request.state.trace_id = _validated_incoming_trace_id(request) or str(uuid.uuid4())
