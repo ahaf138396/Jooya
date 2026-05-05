@@ -8,10 +8,11 @@ import type { SourceRead, StatsRead } from "../types/generated";
 const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 interface Props {
-  sourceId: number;
+  sourceId: number | null;
+  onBackToSources?: () => void;
 }
 
-export default function SourceDetailPage({ sourceId }: Props) {
+export default function SourceDetailPage({ sourceId, onBackToSources }: Props) {
   const [source, setSource] = useState<SourceRead | null>(null);
   const [stats, setStats] = useState<StatsRead | null>(null);
   const [loading, setLoading] = useState(true);
@@ -19,6 +20,14 @@ export default function SourceDetailPage({ sourceId }: Props) {
   const [message, setMessage] = useState<string | null>(null);
 
   const load = async () => {
+    if (!sourceId || Number.isNaN(sourceId) || sourceId <= 0) {
+      setSource(null);
+      setStats(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
@@ -57,6 +66,14 @@ export default function SourceDetailPage({ sourceId }: Props) {
   };
 
   if (loading) return <LoadingState label="Loading source…" />;
+  if (!sourceId || Number.isNaN(sourceId) || sourceId <= 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-8 text-center">
+        <p className="text-base font-semibold text-gray-800">No source selected</p>
+        <p className="mt-2 text-sm text-gray-600">Please select a source from the Sources page to view details.</p>
+      </div>
+    );
+  }
   if (error || !source) return <ErrorState message={error ?? "Source not found"} onRetry={load} />;
 
   return (
@@ -66,6 +83,12 @@ export default function SourceDetailPage({ sourceId }: Props) {
         description={`Source #${source.id}`}
         actions={
           <div className="flex gap-2">
+            <button
+              onClick={onBackToSources}
+              className="rounded-md border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100"
+            >
+              Back to Sources
+            </button>
             <button
               onClick={toggleActive}
               className={`rounded-md px-4 py-2 text-sm font-semibold ${source.is_active ? "bg-amber-50 text-amber-700" : "bg-green-50 text-green-700"}`}
