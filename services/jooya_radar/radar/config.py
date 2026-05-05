@@ -36,6 +36,8 @@ class Settings(BaseSettings):
         default="/api/radar/v1/sources,/api/radar/v1/scheduler,/api/radar/v1/discovery,/api/radar/v1/debug",
         alias="RADAR_ADMIN_PROTECTED_PATHS",
     )
+    rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
+    rate_limit_max_requests: int = Field(default=120, alias="RATE_LIMIT_MAX_REQUESTS")
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -6,6 +6,7 @@ import uuid
 import re
 import json
 from typing import Any
+from collections import defaultdict, deque
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -178,6 +179,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(debug.router, prefix=API_PREFIX)
 
     admin_protected_paths = tuple(settings.resolved_radar_admin_protected_paths)
+    rate_limit_buckets: dict[str, deque[float]] = defaultdict(deque)
+    rate_limit_window_seconds = max(settings.rate_limit_window_seconds, 1)
+    rate_limit_max_requests = max(settings.rate_limit_max_requests, 1)
+
+    # TODO(production): replace this in-memory limiter with a shared backend
+    # (e.g., Redis) to enforce limits consistently across multiple processes/pods.
+
+    def _resolve_rate_limit_identity(request: Request) -> str:
+        auth_header = request.headers.get("Authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+            if token:
+                return f"token:{token}"
+        forwarded_for = request.headers.get("X-Forwarded-For", "")
+        if forwarded_for.strip():
+            ip = forwarded_for.split(",")[0].strip()
+            if ip:
+                return f"ip:{ip}"
+        client_ip = request.client.host if request.client else "unknown"
+        return f"ip:{client_ip}"
+
+    @app.middleware("http")
+    async def rate_limit_middleware(request: Request, call_next):
+        identity = _resolve_rate_limit_identity(request)
+        key = f"{identity}:{request.url.path}"
+        now = time.monotonic()
+        bucket = rate_limit_buckets[key]
+        window_start = now - rate_limit_window_seconds
+
+        while bucket and bucket[0] <= window_start:
+            bucket.popleft()
+
+        if len(bucket) >= rate_limit_max_requests:
+            retry_after_seconds = max(1, int(bucket[0] + rate_limit_window_seconds - now))
+            payload = _build_error_response_payload(
+                error_code="rate_limit_exceeded",
+                message="Too many requests.",
+                detail=f"Rate limit exceeded. Try again in {retry_after_seconds} seconds.",
+                trace_id=_get_trace_id(request),
+            )
+            _record_api_error_event(request, status_code=429, payload=payload)
+            return JSONResponse(
+                status_code=429,
+                content=payload,
+                headers={"Retry-After": str(retry_after_seconds)},
+            )
+
+        bucket.append(now)
+        return await call_next(request)
 
     @app.middleware("http")
     async def admin_auth_middleware(request: Request, call_next):
