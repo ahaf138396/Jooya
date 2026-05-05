@@ -12,6 +12,7 @@ import { LoadingState } from "../components/LoadingState";
 import { PageHeader } from "../components/PageHeader";
 import { PaginationControls } from "../components/PaginationControls";
 import type { SourceCreate, SourceKind, SourceRead, SourceUpdate } from "../types/generated";
+import { resolveNextSort, sortSourcesStable, type SortDirection, type SortKey } from "./sourcesSorting";
 
 const pageSizeOptions = [10, 25, 50];
 const kindBadge: Record<SourceKind, string> = {
@@ -32,9 +33,6 @@ const emptyForm: SourceCreate = {
   priority: 0,
   crawl_policy: null,
 };
-
-type SortKey = "name" | "kind" | "priority" | "created_at" | "updated_at";
-type SortDirection = "asc" | "desc";
 
 interface Props {
   onViewDetails?: (sourceId: number) => void;
@@ -90,16 +88,7 @@ export default function SourcesPage({ onViewDetails }: Props) {
     });
   }, [sources, search, kindFilter, activeFilter]);
 
-  const sorted = useMemo(() => {
-    const sortedData = [...filtered];
-    sortedData.sort((a, b) => {
-      const direction = sortDirection === "asc" ? 1 : -1;
-      if (sortKey === "priority") return direction * ((a.priority ?? 0) - (b.priority ?? 0));
-      if (sortKey === "name" || sortKey === "kind") return direction * a[sortKey].localeCompare(b[sortKey]);
-      return direction * (new Date(a[sortKey]).getTime() - new Date(b[sortKey]).getTime());
-    });
-    return sortedData;
-  }, [filtered, sortDirection, sortKey]);
+  const sorted = useMemo(() => sortSourcesStable(filtered, sortKey, sortDirection), [filtered, sortDirection, sortKey]);
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const pageSafe = Math.min(page, totalPages);
@@ -180,6 +169,12 @@ export default function SourcesPage({ onViewDetails }: Props) {
 
   const sortIndicator = (key: SortKey) => (sortKey === key ? (sortDirection === "asc" ? "↑" : "↓") : "");
 
+  const handleSortChange = (clickedKey: SortKey) => {
+    const next = resolveNextSort(sortKey, sortDirection, clickedKey);
+    setSortKey(next.key);
+    setSortDirection(next.direction);
+  };
+
   if (loading) return <LoadingState label="Loading sources…" />;
   if (error) return <ErrorState message={error} onRetry={fetchData} />;
 
@@ -234,19 +229,21 @@ export default function SourcesPage({ onViewDetails }: Props) {
             <thead className="bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
                 <th className="px-4 py-3 text-left">ID</th>
-                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => setSortKey("name")}>
+                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => handleSortChange("name")}>
                   Name {sortIndicator("name")}
                 </th>
-                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => setSortKey("kind")}>
+                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => handleSortChange("kind")}>
                   Kind {sortIndicator("kind")}
                 </th>
                 <th className="px-4 py-3 text-left">Seed URL</th>
-                <th className="px-4 py-3 text-left">Priority</th>
+                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => handleSortChange("priority")}>
+                  Priority {sortIndicator("priority")}
+                </th>
                 <th className="px-4 py-3 text-left">Active</th>
-                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => setSortKey("created_at")}>
+                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => handleSortChange("created_at")}>
                   Created {sortIndicator("created_at")}
                 </th>
-                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => setSortKey("updated_at")}>
+                <th className="px-4 py-3 text-left cursor-pointer" onClick={() => handleSortChange("updated_at")}>
                   Updated {sortIndicator("updated_at")}
                 </th>
                 <th className="px-4 py-3 text-left">Actions</th>
