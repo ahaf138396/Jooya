@@ -36,7 +36,11 @@ const emptyForm: SourceCreate = {
 type SortKey = "name" | "kind" | "priority" | "created_at" | "updated_at";
 type SortDirection = "asc" | "desc";
 
-export default function SourcesPage() {
+interface Props {
+  onViewDetails?: (sourceId: number) => void;
+}
+
+export default function SourcesPage({ onViewDetails }: Props) {
   const [sources, setSources] = useState<SourceRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -272,6 +276,12 @@ export default function SourcesPage() {
                   <td className="px-4 py-3 text-gray-600">{dateFormatter.format(new Date(source.created_at))}</td>
                   <td className="px-4 py-3 text-gray-600">{dateFormatter.format(new Date(source.updated_at))}</td>
                   <td className="px-4 py-3 space-x-2">
+                    <button
+                      onClick={() => onViewDetails?.(source.id)}
+                      className="rounded-md bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                    >
+                      مشاهده جزئیات
+                    </button>
                     <button
                       onClick={() => openEdit(source)}
                       className="rounded-md border border-gray-200 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"

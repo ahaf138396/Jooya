@@ -12,8 +12,8 @@ import HealthPage from "./pages/HealthPage";
 
 const pages = [
   { key: "overview", label: "Overview", component: <OverviewPage /> },
-  { key: "sources", label: "Sources", component: <SourcesPage /> },
-    { key: "source-detail", label: "Source Detail", component: <SourceDetailPage sourceId={1} /> },
+  { key: "sources", label: "Sources", component: null },
+  { key: "source-detail", label: "Source Detail", component: null },
   { key: "stats", label: "Stats", component: <StatsPage /> },
   { key: "discovery", label: "Discovery", component: <DiscoveryPage /> },
   { key: "frontier", label: "Frontier", component: <FrontierPage /> },
@@ -24,7 +24,36 @@ const pages = [
 
 export default function App() {
   const [activeKey, setActiveKey] = useState<string>(pages[0].key);
-  const activePage = useMemo(() => pages.find((p) => p.key === activeKey), [activeKey]);
+  const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null);
+
+  const activePage = useMemo(() => {
+    if (activeKey === "sources") {
+      return {
+        key: "sources",
+        label: "Sources",
+        component: (
+          <SourcesPage
+            onViewDetails={(sourceId) => {
+              setSelectedSourceId(sourceId);
+              setActiveKey("source-detail");
+            }}
+          />
+        ),
+      };
+    }
+
+    if (activeKey === "source-detail") {
+      return {
+        key: "source-detail",
+        label: "Source Detail",
+        component: (
+          <SourceDetailPage sourceId={selectedSourceId} onBackToSources={() => setActiveKey("sources")} />
+        ),
+      };
+    }
+
+    return pages.find((p) => p.key === activeKey);
+  }, [activeKey, selectedSourceId]);
 
   return (
     <AppLayout>
