@@ -14,7 +14,7 @@ class CrawledPage(models.Model):
 
     class Meta:
         table = "crawled_pages"
-        indexes = ("url", "fetched_at")
+        indexes = ("url", "fetched_at", ("status_code", "fetched_at"))
 
 
     def __str__(self):

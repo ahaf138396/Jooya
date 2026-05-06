@@ -86,6 +86,16 @@ class MongoStorageManager:
             name="idx_pages_archived_at",
             background=True,
         )
+        await self.collection.create_index(
+            [("status_code", 1), ("fetched_at", -1)],
+            name="idx_pages_status_fetched_desc",
+            background=True,
+        )
+        await self.collection.create_index(
+            [("fetched_at", -1)],
+            name="idx_pages_fetched_desc",
+            background=True,
+        )
         await self.metadata_collection.create_index(
             [("updated_at", 1)],
             expireAfterSeconds=max(MONGO_METADATA_RETENTION_DAYS, 1) * 24 * 3600,
