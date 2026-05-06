@@ -44,6 +44,12 @@ Crawler must not write:
 ## Conflict Resolution Rule
 If both services attempt to mutate the same queue record field, **Radar policy fields win** and **Crawler execution result fields win**. Cross-boundary writes are treated as contract violations.
 
+## Correlation ID Propagation Contract
+- Shared field name across Radar and Crawler is **`correlation_id`**.
+- Radar must persist `correlation_id` on each scheduled/enqueued `urls_frontier` record.
+- Crawler must read `correlation_id` when dequeuing for structured logs and traceability.
+- `correlation_id` must **not** be used as a metric label or high-cardinality log context label.
+
 ## Non-Goals
 - This contract does not define API schema details.
 - This contract does not replace per-table migration ownership docs.

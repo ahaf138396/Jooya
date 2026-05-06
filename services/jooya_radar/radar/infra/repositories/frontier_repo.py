@@ -26,6 +26,7 @@ class FrontierRepository:
         status: FrontierStatus,
         scheduled_for: Optional[datetime] = None,
         force_recrawl: bool = False,
+        correlation_id: Optional[str] = None,
     ) -> UrlFrontier:
         now = datetime.now(timezone.utc)
         result = self.upsert_frontier_entries(
@@ -39,6 +40,7 @@ class FrontierRepository:
                     "status": status,
                     "scheduled_for": scheduled_for,
                     "force_recrawl": force_recrawl,
+                    "correlation_id": correlation_id,
                 }
             ],
             now=now,
@@ -81,6 +83,7 @@ class FrontierRepository:
                     "status": entry["status"],
                     "scheduled_for": entry.get("scheduled_for"),
                     "last_scheduled_at": now,
+                    "correlation_id": entry.get("correlation_id"),
                 }
                 for entry in batch
             ]
@@ -89,6 +92,7 @@ class FrontierRepository:
                 "priority": base_insert.excluded.priority,
                 "scheduled_for": base_insert.excluded.scheduled_for,
                 "last_scheduled_at": base_insert.excluded.last_scheduled_at,
+                "correlation_id": base_insert.excluded.correlation_id,
             }
             conflict_kwargs = {"index_elements": [UrlFrontier.url, UrlFrontier.source_id, UrlFrontier.task_kind]}
             if force_recrawl:

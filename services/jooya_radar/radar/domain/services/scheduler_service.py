@@ -48,7 +48,7 @@ class SchedulerService:
         remaining_source = max(self.max_frontier_per_source - total_for_source, 0)
         return min(remaining_source, remaining_global)
 
-    def schedule_seeds_for_source(self, source_id: int, now: datetime | None = None, *, remaining_global: int) -> int:
+    def schedule_seeds_for_source(self, source_id: int, now: datetime | None = None, *, remaining_global: int, correlation_id: str | None = None) -> int:
         now = now or datetime.now(timezone.utc)
         source = self.sources_repo.get(source_id)
         if not source or not source.is_active:
@@ -67,6 +67,7 @@ class SchedulerService:
                 "priority": source.priority,
                 "status": FrontierStatus.SCHEDULED,
                 "scheduled_for": now,
+                "correlation_id": correlation_id,
             }
             for seed in seeds
         ]
@@ -99,7 +100,7 @@ class SchedulerService:
             )
         return count
 
-    def run_scheduler_iteration(self, now: datetime | None = None, *, global_budget: int | None = None) -> dict[str, int]:
+    def run_scheduler_iteration(self, now: datetime | None = None, *, global_budget: int | None = None, correlation_id: str | None = None) -> dict[str, int]:
         now = now or datetime.now(timezone.utc)
         sources = self.sources_repo.list(is_active=True)
         scheduled_count = 0
@@ -109,7 +110,7 @@ class SchedulerService:
                 for source in sources:
                     if remaining_global <= 0:
                         break
-                    seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global)
+                    seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global, correlation_id=correlation_id)
                     remaining_global -= seeds_scheduled
                     scheduled_count += seeds_scheduled
                     if remaining_global <= 0:
@@ -121,7 +122,7 @@ class SchedulerService:
             for source in sources:
                 if remaining_global <= 0:
                     break
-                seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global)
+                seeds_scheduled = self.schedule_seeds_for_source(source.id, now, remaining_global=remaining_global, correlation_id=correlation_id)
                 remaining_global -= seeds_scheduled
                 scheduled_count += seeds_scheduled
                 if remaining_global <= 0:
@@ -140,7 +141,7 @@ class SchedulerService:
         )
         return {"sources": len(sources), "scheduled": scheduled_count, "remaining_global": remaining_global}
 
-    def refresh_discovery_for_source(self, source: Source, now: datetime, *, remaining_global: int) -> int:
+    def refresh_discovery_for_source(self, source: Source, now: datetime, *, remaining_global: int, correlation_id: str | None = None) -> int:
         if not source.is_active:
             return 0
         available = self._available_budget(source.id, remaining_global)
@@ -170,6 +171,7 @@ class SchedulerService:
                 "priority": source.priority,
                 "status": FrontierStatus.SCHEDULED,
                 "scheduled_for": now,
+                "correlation_id": correlation_id,
             }
             for url, task_kind in deduped_discovered[:available]
         ]
@@ -182,7 +184,7 @@ class SchedulerService:
             )
         return scheduled
 
-    def refresh_discovery_for_sources(self, now: datetime | None = None, *, global_budget: int | None = None) -> dict[str, int]:
+    def refresh_discovery_for_sources(self, now: datetime | None = None, *, global_budget: int | None = None, correlation_id: str | None = None) -> dict[str, int]:
         now = now or datetime.now(timezone.utc)
         sources = self.sources_repo.list(is_active=True)
         remaining_global = self.max_global_per_run if global_budget is None else min(global_budget, self.max_global_per_run)
@@ -192,19 +194,19 @@ class SchedulerService:
                 for source in sources:
                     if remaining_global <= 0:
                         break
-                    count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global)
+                    count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global, correlation_id=correlation_id)
                     scheduled += count
                     remaining_global -= count
         else:
             for source in sources:
                 if remaining_global <= 0:
                     break
-                count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global)
+                count = self.refresh_discovery_for_source(source, now, remaining_global=remaining_global, correlation_id=correlation_id)
                 scheduled += count
                 remaining_global -= count
         return {"sources": len(sources), "scheduled": scheduled, "remaining_global": remaining_global}
 
-    def force_recrawl(self, source_id: int, now: datetime, limit: int = 100) -> int:
+    def force_recrawl(self, source_id: int, now: datetime, limit: int = 100, correlation_id: str | None = None) -> int:
         source = self.sources_repo.get(source_id)
         if not source:
             raise SourceNotFoundError(f"Source not found: {source_id}")
@@ -218,6 +220,7 @@ class SchedulerService:
                 "priority": entry.priority,
                 "status": FrontierStatus.SCHEDULED,
                 "scheduled_for": now,
+                "correlation_id": correlation_id,
                 "force_recrawl": True,
             }
             for entry in entries

@@ -82,6 +82,7 @@ class UrlFrontier(Base):
     status: Mapped[FrontierStatus] = mapped_column(SAEnum(FrontierStatus), default=FrontierStatus.PENDING)
     scheduled_for: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     last_scheduled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    correlation_id: Mapped[Optional[str]] = mapped_column(String(36))
     fail_count: Mapped[int] = mapped_column(Integer, default=0)
     last_http_status: Mapped[Optional[int]] = mapped_column(Integer)
     last_error_code: Mapped[Optional[str]] = mapped_column(String(50))
