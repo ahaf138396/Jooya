@@ -206,6 +206,18 @@ BACKPRESSURE_LEVEL = Gauge(
     "Backpressure level derived from queue lag (0=normal, 1=soft, 2=hard, 3=failsafe)",
 )
 
+TARGET_CONCURRENCY = Gauge(
+    "jooya_target_concurrency",
+    "Adaptive target concurrency per worker (1.0=full speed, <1.0 throttled)",
+    ["worker"],
+)
+
+LATENCY_P95 = Gauge(
+    "jooya_latency_p95_seconds",
+    "Rolling p95 request latency in seconds per worker",
+    ["worker"],
+)
+
 EXTRACTION_TEXT_HTML_RATIO = Histogram(
     "jooya_extraction_text_html_ratio",
     "Ratio of extracted text length to HTML length",

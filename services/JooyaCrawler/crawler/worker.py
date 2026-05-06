@@ -4,6 +4,7 @@ import inspect
 import os
 import time
 from collections import defaultdict
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -71,6 +72,8 @@ from crawler.monitoring.metrics_server import (
     UNIQUE_USEFUL_DOCS,
     USEFUL_DOCS_PER_DAY,
     BACKPRESSURE_LEVEL,
+    LATENCY_P95,
+    TARGET_CONCURRENCY,
 )
 
 # Global Executor (Ideally initialize this in main.py and pass to workers)
@@ -82,6 +85,12 @@ _GPU_INFERENCE_POOL: Optional[ThreadPoolExecutor] = None
 _GPU_INFERENCE_POOL_SHUTDOWN = False
 _GPU_INFERENCE_SEMAPHORE: Optional[asyncio.Semaphore] = None
 DEFAULT_MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024
+LATENCY_WINDOW_SIZE = 100
+LATENCY_P95_THRESHOLD_SECONDS = 2.0
+LATENCY_RECOVERY_THRESHOLD_SECONDS = 1.2
+CONCURRENCY_MIN_SCALE = 0.4
+CONCURRENCY_STEP_DOWN = 0.2
+CONCURRENCY_STEP_UP = 0.1
 
 
 def _load_max_download_bytes() -> int:
@@ -279,9 +288,56 @@ class Worker:
         self.bp_soft_sleep = float(config.backpressure_soft_sleep_seconds)
         self.bp_hard_sleep = float(config.backpressure_hard_sleep_seconds)
         self.bp_failsafe_sleep = float(config.backpressure_failsafe_sleep_seconds)
+        self.latency_window: deque[float] = deque(maxlen=LATENCY_WINDOW_SIZE)
+        self.target_concurrency = 1.0
 
         if config.cuda_visible_devices:
             os.environ["CUDA_VISIBLE_DEVICES"] = config.cuda_visible_devices
+
+    @staticmethod
+    def _percentile(values: list[float], percentile: float) -> float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        rank = (len(ordered) - 1) * percentile
+        lower = int(rank)
+        upper = min(lower + 1, len(ordered) - 1)
+        if upper == lower:
+            return ordered[lower]
+        weight = rank - lower
+        return ordered[lower] * (1.0 - weight) + ordered[upper] * weight
+
+    def _record_latency_and_adjust(self, latency_seconds: float) -> None:
+        self.latency_window.append(max(0.0, float(latency_seconds)))
+        if len(self.latency_window) < 10:
+            return
+
+        values = list(self.latency_window)
+        p95 = self._percentile(values, 0.95)
+        p99 = self._percentile(values, 0.99)
+
+        worker_label = str(self.worker_id)
+        LATENCY_P95.labels(worker=worker_label).set(p95)
+
+        previous_target = self.target_concurrency
+        if p95 >= LATENCY_P95_THRESHOLD_SECONDS:
+            self.target_concurrency = max(
+                CONCURRENCY_MIN_SCALE,
+                self.target_concurrency - CONCURRENCY_STEP_DOWN,
+            )
+        elif p95 <= LATENCY_RECOVERY_THRESHOLD_SECONDS:
+            self.target_concurrency = min(
+                1.0,
+                self.target_concurrency + CONCURRENCY_STEP_UP,
+            )
+        TARGET_CONCURRENCY.labels(worker=worker_label).set(self.target_concurrency)
+
+        if previous_target != self.target_concurrency:
+            logger.info(
+                f"[{self.name}] Adaptive throttle adjusted target_concurrency "
+                f"{previous_target:.2f} -> {self.target_concurrency:.2f} "
+                f"(p95={p95:.3f}s, p99={p99:.3f}s, window={len(values)})."
+            )
 
     async def _extract_page(
         self,
@@ -342,6 +398,11 @@ class Worker:
 
 
     async def _apply_backpressure(self) -> None:
+        if self.target_concurrency < 1.0:
+            adaptive_delay = self.bp_soft_sleep * (1.0 / self.target_concurrency - 1.0)
+            if adaptive_delay > 0:
+                await asyncio.sleep(adaptive_delay)
+
         lag = await self.queue.count_scheduled()
         if lag >= self.lag_failsafe_limit:
             BACKPRESSURE_LEVEL.set(3)
@@ -359,6 +420,9 @@ class Worker:
 
     async def run(self):
         logger.info(f"{self.name} started.")
+        worker_label = str(self.worker_id)
+        TARGET_CONCURRENCY.labels(worker=worker_label).set(self.target_concurrency)
+        LATENCY_P95.labels(worker=worker_label).set(0.0)
         async with httpx.AsyncClient(timeout=self.request_timeout, follow_redirects=True) as client:
             self.client = client
             self.robots_handler = RobotsHandler(client, self.user_agent)
@@ -459,16 +523,19 @@ class Worker:
                 headers={"User-Agent": self.user_agent, "Accept-Language": "fa-IR,fa;q=0.9"},
             )
         except httpx.RequestError as exc:
+            latency = time.perf_counter() - start_time
+            self._record_latency_and_adjust(latency)
             return FetchResult(
                 status_code=0,
                 content=None,
                 skipped=False,
-                latency_seconds=time.perf_counter() - start_time,
+                latency_seconds=latency,
                 error=exc,
             )
 
         latency = time.perf_counter() - start_time
         REQUEST_LATENCY.labels(worker=worker_label).observe(latency)
+        self._record_latency_and_adjust(latency)
 
         if resp.status_code != 200:
             return FetchResult(status_code=resp.status_code, content=None, skipped=False, latency_seconds=latency)
