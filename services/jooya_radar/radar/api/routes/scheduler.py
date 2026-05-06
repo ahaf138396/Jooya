@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from radar.api import schemas
 from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
@@ -14,15 +14,15 @@ router = APIRouter(prefix="/scheduler", tags=["scheduler"])
 
 
 @router.post("/run-once", response_model=schemas.SchedulerRunResponse, responses=ERROR_RESPONSES)
-def run_scheduler_once(scheduler: SchedulerService = Depends(get_scheduler_service)):
-    result = scheduler.run_scheduler_iteration()
+def run_scheduler_once(request: Request, scheduler: SchedulerService = Depends(get_scheduler_service)):
+    result = scheduler.run_scheduler_iteration(correlation_id=getattr(request.state, "trace_id", None))
     return schemas.SchedulerRunResponse(**result)
 
 
 @router.post("/source/{source_id}/force-recrawl", response_model=schemas.OperationResponse, responses=with_not_found())
-def force_recrawl(source_id: int, scheduler: SchedulerService = Depends(get_scheduler_service)):
+def force_recrawl(source_id: int, request: Request, scheduler: SchedulerService = Depends(get_scheduler_service)):
     try:
-        count = scheduler.force_recrawl(source_id, datetime.now(timezone.utc))
+        count = scheduler.force_recrawl(source_id, datetime.now(timezone.utc), correlation_id=getattr(request.state, "trace_id", None))
     except SourceNotFoundError:
         raise HTTPException(
             status_code=404,

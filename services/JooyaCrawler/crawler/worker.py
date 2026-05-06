@@ -443,6 +443,15 @@ class Worker:
                     await asyncio.sleep(1)
                     continue
 
+                logger.bind(
+                    event="task_dequeued",
+                    worker=self.name,
+                    task_id=task.id,
+                    url=task.url,
+                    source_id=task.source_id,
+                    correlation_id=task.correlation_id,
+                ).info("Task dequeued")
+
                 try:
                     await self.process_url(task)
                 except Exception as exc:

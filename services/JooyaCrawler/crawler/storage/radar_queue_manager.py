@@ -80,6 +80,7 @@ class FrontierTask:
     depth: int
     priority: int
     task_kind: str = TASK_KIND_PAGE
+    correlation_id: Optional[str] = None
 
 
 def _is_test_connection(conn) -> bool:
@@ -318,7 +319,7 @@ class RadarQueueManager:
                 SET status=$2, updated_at=NOW()
                 FROM next_task
                 WHERE f.id = next_task.id
-                RETURNING f.id, f.url, f.source_id, f.depth, f.priority, f.task_kind;
+                RETURNING f.id, f.url, f.source_id, f.depth, f.priority, f.task_kind, f.correlation_id;
                 """,
                 STATUS_SCHEDULED,
                 STATUS_IN_PROGRESS,
@@ -334,6 +335,7 @@ class RadarQueueManager:
             depth=row["depth"],
             priority=row["priority"],
             task_kind=row["task_kind"] if "task_kind" in row else TASK_KIND_PAGE,
+            correlation_id=row["correlation_id"] if "correlation_id" in row else None,
         )
 
     # -------------------------------------------------------
