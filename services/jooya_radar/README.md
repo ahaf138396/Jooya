@@ -38,3 +38,57 @@ python core/checks/check_radar_env_alignment.py
 - [گزارش فعالیت مدل‌های پاسخ](./reports/RESPONSE_MODEL_ACTIVITY_REPORT.md)
 - [راهنمای مدل‌های پاسخ](./reports/RESPONSE_MODEL_GUIDE.md)
 - [سیاست نگه‌داری خطاهای API (۳۰ روزه)](../../reports/api_error_events_retention_policy.md)
+
+
+## Alembic migrations
+
+ایجاد migration جدید (autogenerate):
+
+```bash
+cd services/jooya_radar
+alembic revision --autogenerate -m "<message>"
+```
+
+### Upgrade path
+
+```bash
+cd services/jooya_radar
+alembic upgrade head
+```
+
+یا برای یک revision مشخص:
+
+```bash
+alembic upgrade <revision_id>
+```
+
+### Rollback path
+
+یک مرحله rollback:
+
+```bash
+cd services/jooya_radar
+alembic downgrade -1
+```
+
+rollback تا revision مشخص:
+
+```bash
+alembic downgrade <revision_id>
+```
+
+rollback کامل:
+
+```bash
+alembic downgrade base
+```
+
+## Radar schema dump (service-scoped)
+
+```bash
+cd services/jooya_radar
+RADAR_DATABASE_URL="postgresql+psycopg2://..." ./scripts/dump_radar_schema.sh
+```
+
+- خروجی نسخه‌دار در `schema_dumps/radar-schema-YYYYMMDD-HHMMSS.sql`
+- آخرین خروجی در `schema_dumps/radar-schema-latest.sql`
