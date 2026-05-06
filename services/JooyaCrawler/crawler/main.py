@@ -4,6 +4,8 @@ import asyncio
 import os
 import signal
 import sys
+import time
+from dataclasses import dataclass
 from loguru import logger
 
 # -------------------------------
@@ -18,7 +20,7 @@ except ImportError:
 # -------------------------------
 # INTERNAL IMPORTS
 # -------------------------------
-from crawler.monitoring.metrics_server import start_metrics_server, QUEUE_PENDING
+from crawler.monitoring.metrics_server import start_metrics_server, QUEUE_PENDING, LATENCY_P95
 from crawler.storage.postgres.postgres_init import init_postgres
 from crawler.storage.mongo.mongo_storage_manager import MongoStorageManager
 from tortoise import Tortoise
@@ -29,6 +31,152 @@ from crawler.utils.config_loader import load_config
 from crawler.utils.env_loader import load_environment
 from crawler.worker import Worker, shutdown_process_pool
 
+
+
+
+@dataclass(frozen=True)
+class WorkerSupervisorConfig:
+    min_workers: int
+    max_workers: int
+    check_interval_seconds: float
+    scale_cooldown_seconds: float
+    lag_scale_up_threshold: int
+    lag_scale_down_threshold: int
+    latency_scale_up_threshold: float
+    latency_scale_down_threshold: float
+
+
+class WorkerPoolController:
+    def __init__(self, queue: RadarQueueManager, mongo: MongoStorageManager, *, initial_workers: int) -> None:
+        self.queue = queue
+        self.mongo = mongo
+        self._next_worker_id = 0
+        self._workers: dict[int, asyncio.Task] = {}
+        self._last_scale_change = 0.0
+        self._lock = asyncio.Lock()
+        self._initial_workers = initial_workers
+
+    @property
+    def count(self) -> int:
+        return len(self._workers)
+
+    async def start(self) -> None:
+        await self.scale_to(self._initial_workers, reason="startup")
+
+    async def stop_all(self) -> None:
+        await self.scale_to(0, reason="shutdown", force=True)
+
+    async def scale_to(self, target: int, *, reason: str, force: bool = False) -> None:
+        async with self._lock:
+            current = self.count
+            if target == current:
+                return
+
+            if target > current:
+                for _ in range(target - current):
+                    worker_id = self._next_worker_id
+                    self._next_worker_id += 1
+                    task = asyncio.create_task(Worker(self.queue, self.mongo, worker_id).run())
+                    self._workers[worker_id] = task
+                logger.bind(event="worker_scale", action="up", reason=reason).info(
+                    "Scaled worker pool up",
+                    previous_workers=current,
+                    target_workers=target,
+                    active_workers=self.count,
+                )
+            else:
+                removable_ids = sorted(self._workers.keys(), reverse=True)[: current - target]
+                tasks_to_cancel = []
+                for worker_id in removable_ids:
+                    task = self._workers.pop(worker_id)
+                    task.cancel()
+                    tasks_to_cancel.append(task)
+
+                await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
+                logger.bind(event="worker_scale", action="down", reason=reason).info(
+                    "Scaled worker pool down",
+                    previous_workers=current,
+                    target_workers=target,
+                    active_workers=self.count,
+                )
+
+            if not force:
+                self._last_scale_change = time.monotonic()
+
+    def in_cooldown(self, cooldown_seconds: float) -> bool:
+        if self._last_scale_change == 0.0:
+            return False
+        return (time.monotonic() - self._last_scale_change) < cooldown_seconds
+
+
+def load_worker_supervisor_config(*, default_workers: int) -> WorkerSupervisorConfig:
+    min_workers = max(1, int(os.getenv("MIN_WORKERS", default_workers)))
+    max_workers = max(min_workers, int(os.getenv("MAX_WORKERS", max(default_workers, min_workers))))
+    return WorkerSupervisorConfig(
+        min_workers=min_workers,
+        max_workers=max_workers,
+        check_interval_seconds=float(os.getenv("SCALE_CHECK_INTERVAL_SECONDS", "5")),
+        scale_cooldown_seconds=float(os.getenv("SCALE_COOLDOWN_SECONDS", "20")),
+        lag_scale_up_threshold=int(os.getenv("LAG_SCALE_UP_THRESHOLD", "200")),
+        lag_scale_down_threshold=int(os.getenv("LAG_SCALE_DOWN_THRESHOLD", "20")),
+        latency_scale_up_threshold=float(os.getenv("LATENCY_SCALE_UP_THRESHOLD", "1.2")),
+        latency_scale_down_threshold=float(os.getenv("LATENCY_SCALE_DOWN_THRESHOLD", "2.5")),
+    )
+
+
+def _get_worker_latency_p95_seconds() -> float:
+    try:
+        metrics = [sample._value.get() for sample in LATENCY_P95._metrics.values()]
+    except Exception:
+        return 0.0
+    if not metrics:
+        return 0.0
+    return max(metrics)
+
+
+async def supervise_workers(queue: RadarQueueManager, controller: WorkerPoolController, cfg: WorkerSupervisorConfig):
+    while True:
+        try:
+            lag = await queue.count_scheduled()
+            latency_p95 = _get_worker_latency_p95_seconds()
+            current = controller.count
+            target = current
+            decision = "hold"
+            reason = "thresholds_not_met"
+
+            if controller.in_cooldown(cfg.scale_cooldown_seconds):
+                reason = "cooldown_active"
+            else:
+                if lag >= cfg.lag_scale_up_threshold and latency_p95 <= cfg.latency_scale_up_threshold:
+                    target = min(cfg.max_workers, current + 1)
+                    decision = "scale_up" if target > current else "hold"
+                    reason = "lag_high_latency_healthy"
+                elif lag <= cfg.lag_scale_down_threshold or latency_p95 >= cfg.latency_scale_down_threshold:
+                    target = max(cfg.min_workers, current - 1)
+                    decision = "scale_down" if target < current else "hold"
+                    reason = "lag_low_or_latency_high"
+
+            logger.bind(event="worker_scale_decision").info(
+                "Worker scaling decision",
+                lag=lag,
+                latency_p95=round(latency_p95, 3),
+                current_workers=current,
+                target_workers=target,
+                decision=decision,
+                reason=reason,
+                min_workers=cfg.min_workers,
+                max_workers=cfg.max_workers,
+                cooldown_seconds=cfg.scale_cooldown_seconds,
+            )
+
+            if target != current:
+                await controller.scale_to(target, reason=reason)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Worker supervisor loop error")
+
+        await asyncio.sleep(cfg.check_interval_seconds)
 
 # -------------------------------
 # QUEUE METRIC MONITOR TASK
@@ -156,15 +304,20 @@ async def main() -> None:
         workers_env=os.getenv("WORKERS"),
         config_workers=config.crawler_workers,
     )
+    supervisor_cfg = load_worker_supervisor_config(default_workers=worker_count)
+    worker_count = max(supervisor_cfg.min_workers, min(supervisor_cfg.max_workers, worker_count))
+
     validate_worker_pool_ratio(worker_count=worker_count, pool_max_size=queue.pool_max_size)
 
-    worker_tasks = [asyncio.create_task(Worker(queue, mongo, i).run()) for i in range(worker_count)]
+    worker_controller = WorkerPoolController(queue, mongo, initial_workers=worker_count)
+    await worker_controller.start()
 
     # ---- Metrics Server ----
     metrics_runner, metrics_site = await start_metrics_server(port=8000)
 
     # ---- Queue Metric Monitor ----
     monitor_task = asyncio.create_task(monitor_queue_size(queue))
+    supervisor_task = asyncio.create_task(supervise_workers(queue, worker_controller, supervisor_cfg))
 
     shutdown_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -178,10 +331,9 @@ async def main() -> None:
         pass
     finally:
         monitor_task.cancel()
-        for task in worker_tasks:
-            task.cancel()
-
-        await asyncio.gather(monitor_task, *worker_tasks, return_exceptions=True)
+        supervisor_task.cancel()
+        await asyncio.gather(monitor_task, supervisor_task, return_exceptions=True)
+        await worker_controller.stop_all()
 
         if metrics_runner is not None:
             await metrics_runner.shutdown()
