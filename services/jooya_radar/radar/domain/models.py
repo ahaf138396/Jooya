@@ -69,7 +69,8 @@ class UrlFrontier(Base):
     __tablename__ = "urls_frontier"
     __table_args__ = (
         UniqueConstraint("url", "source_id", "task_kind", name="uq_frontier_url_source"),
-        Index("idx_frontier_source_status", "source_id", "status"),
+        Index("idx_frontier_source_status_scheduled", "source_id", "status", "scheduled_for"),
+        Index("idx_frontier_source_depth_status", "source_id", "depth", "status"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
