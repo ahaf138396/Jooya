@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     radar_worker_concurrency_hint: int = Field(default=1, alias="RADAR_WORKER_CONCURRENCY_HINT")
     radar_robots_refresh_interval_seconds: int = Field(default=3600, alias="RADAR_ROBOTS_REFRESH_INTERVAL_SECONDS")
     radar_stats_refresh_interval_seconds: int = Field(default=900, alias="RADAR_STATS_REFRESH_INTERVAL_SECONDS")
+    radar_frontier_retention_days: int = Field(default=30, alias="RADAR_FRONTIER_RETENTION_DAYS")
+    radar_frontier_terminal_statuses: str = Field(
+        default="DONE,FAILED,SKIPPED_ROBOTS",
+        alias="RADAR_FRONTIER_TERMINAL_STATUSES",
+    )
+    radar_stats_retention_days: int = Field(default=365, alias="RADAR_STATS_RETENTION_DAYS")
+    radar_api_error_events_retention_days: int = Field(default=30, alias="RADAR_API_ERROR_EVENTS_RETENTION_DAYS")
+    radar_maintenance_interval_seconds: int = Field(default=3600, alias="RADAR_MAINTENANCE_INTERVAL_SECONDS")
     robots_fetch_failure_policy: str = Field(default="permissive", alias="ROBOTS_FETCH_FAILURE_POLICY")
 
     joya_bot_user_agent: str = Field(default="JooyaBot/1.0", alias="JOYA_BOT_USER_AGENT")
@@ -80,6 +88,12 @@ class Settings(BaseSettings):
             return [path.strip() for path in json.loads(stripped) if path.strip()]
         return [path.strip() for path in stripped.split(",") if path.strip()]
 
+    @property
+    def resolved_radar_frontier_terminal_statuses(self) -> list[str]:
+        stripped = self.radar_frontier_terminal_statuses.strip()
+        if not stripped:
+            return ["DONE", "FAILED", "SKIPPED_ROBOTS"]
+        return [token.strip().upper() for token in stripped.split(",") if token.strip()]
 
 def normalize_database_url(dsn: str) -> str:
     """Normalize DSN variants to SQLAlchemy-compatible URLs."""
