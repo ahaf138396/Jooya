@@ -6,7 +6,7 @@ from typing import Optional
 from bson.binary import Binary
 from loguru import logger
 from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo.errors import ConfigurationError
+from pymongo.errors import ConfigurationError, OperationFailure
 
 
 MONGO_TEXT_GZIP_THRESHOLD = int(os.getenv("MONGO_TEXT_GZIP_THRESHOLD", "200000"))
@@ -96,13 +96,28 @@ class MongoStorageManager:
             name="idx_pages_fetched_desc",
             background=True,
         )
-        await self.metadata_collection.create_index(
-            [("updated_at", 1)],
-            expireAfterSeconds=max(MONGO_METADATA_RETENTION_DAYS, 1) * 24 * 3600,
-            name="ttl_metadata_updated_at",
-            background=True,
-            partialFilterExpression={"kind": {"$ne": "domain_block_fingerprint"}},
-        )
+        metadata_ttl_seconds = max(MONGO_METADATA_RETENTION_DAYS, 1) * 24 * 3600
+        try:
+            await self.metadata_collection.create_index(
+                [("updated_at", 1)],
+                expireAfterSeconds=metadata_ttl_seconds,
+                name="ttl_metadata_updated_at",
+                background=True,
+                partialFilterExpression={"kind": {"$ne": "domain_block_fingerprint"}},
+            )
+        except OperationFailure as exc:
+            if exc.code != 67:
+                raise
+            logger.warning(
+                "Falling back to non-partial metadata TTL index because partial filter is not supported",
+                error=str(exc),
+            )
+            await self.metadata_collection.create_index(
+                [("updated_at", 1)],
+                expireAfterSeconds=metadata_ttl_seconds,
+                name="ttl_metadata_updated_at",
+                background=True,
+            )
         await self.metadata_collection.create_index(
             [("kind", 1), ("domain", 1)],
             name="uq_metadata_kind_domain",
