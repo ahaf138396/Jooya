@@ -1,6 +1,6 @@
 import gzip
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from bson.binary import Binary
@@ -11,6 +11,12 @@ from pymongo.errors import ConfigurationError
 
 MONGO_TEXT_GZIP_THRESHOLD = int(os.getenv("MONGO_TEXT_GZIP_THRESHOLD", "200000"))
 MONGO_TEXT_MAX_BYTES = int(os.getenv("MONGO_TEXT_MAX_BYTES", "2000000"))
+MONGO_PAGE_RETENTION_DAYS = int(os.getenv("MONGO_PAGE_RETENTION_DAYS", "90"))
+MONGO_PAGE_ARCHIVE_AFTER_DAYS = int(os.getenv("MONGO_PAGE_ARCHIVE_AFTER_DAYS", "30"))
+MONGO_METADATA_RETENTION_DAYS = int(os.getenv("MONGO_METADATA_RETENTION_DAYS", "180"))
+MONGO_METADATA_PURGE_INTERVAL_DAYS = int(os.getenv("MONGO_METADATA_PURGE_INTERVAL_DAYS", "7"))
+MONGO_FINGERPRINT_RECENT_PAGES_CAP = int(os.getenv("MONGO_FINGERPRINT_RECENT_PAGES_CAP", "256"))
+
 
 
 class MongoStorageManager:
@@ -54,6 +60,7 @@ class MongoStorageManager:
                 background=True,
             )
 
+        await self._ensure_retention_indexes()
         logger.info(f"Connected to MongoDB: {self.uri} (db={self.db_name})")
 
     async def close(self) -> None:
@@ -63,6 +70,50 @@ class MongoStorageManager:
         self.client = None
         self.collection = None
         self.metadata_collection = None
+
+    async def _ensure_retention_indexes(self) -> None:
+        if self.collection is None or self.metadata_collection is None:
+            return
+
+        await self.collection.create_index(
+            [("fetched_at", 1)],
+            expireAfterSeconds=max(MONGO_PAGE_RETENTION_DAYS, 1) * 24 * 3600,
+            name="ttl_pages_fetched_at",
+            background=True,
+        )
+        await self.collection.create_index(
+            [("archived_at", 1)],
+            name="idx_pages_archived_at",
+            background=True,
+        )
+        await self.metadata_collection.create_index(
+            [("updated_at", 1)],
+            expireAfterSeconds=max(MONGO_METADATA_RETENTION_DAYS, 1) * 24 * 3600,
+            name="ttl_metadata_updated_at",
+            background=True,
+            partialFilterExpression={"kind": {"$ne": "domain_block_fingerprint"}},
+        )
+        await self.metadata_collection.create_index(
+            [("kind", 1), ("domain", 1)],
+            name="uq_metadata_kind_domain",
+            unique=True,
+            background=True,
+            partialFilterExpression={"kind": "domain_block_fingerprint"},
+        )
+
+    async def _compact_and_purge_domain_fingerprint(self, domain: str, now: datetime) -> None:
+        if self.metadata_collection is None:
+            return
+
+        retention_cutoff = now - timedelta(days=max(MONGO_METADATA_RETENTION_DAYS, 1))
+        compact_cutoff = now - timedelta(days=max(MONGO_METADATA_PURGE_INTERVAL_DAYS, 1))
+        await self.metadata_collection.update_one(
+            {"kind": "domain_block_fingerprint", "domain": domain},
+            {
+                "$pull": {"recent_pages": {"at": {"$lt": compact_cutoff}}},
+                "$set": {"expires_at": retention_cutoff},
+            },
+        )
 
     async def update_domain_block_fingerprints(
         self,
@@ -87,7 +138,7 @@ class MongoStorageManager:
                 "$push": {
                     "recent_pages": {
                         "$each": [{"url": page_url, "fingerprints": fingerprints, "at": now}],
-                        "$slice": -max(int(recent_window), 1),
+                        "$slice": -min(max(int(recent_window), 1), max(MONGO_FINGERPRINT_RECENT_PAGES_CAP, 1)),
                     }
                 },
                 "$set": {
