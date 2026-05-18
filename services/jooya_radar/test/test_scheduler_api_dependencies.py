@@ -4,6 +4,7 @@ from radar.api.deps import get_db, get_scheduler_service
 from radar.config import Settings
 from radar.domain.services.scheduler_service import SchedulerService
 from radar.main import create_app
+from radar.api.auth.tokens import issue_token_pair
 
 
 class _TrackingClient:
@@ -33,6 +34,11 @@ class _FakeSession:
         return _BeginContext()
 
 
+def _auth_headers() -> dict[str, str]:
+    access_token, _, _ = issue_token_pair(user_id="tester", role="admin")
+    return {"Authorization": f"Bearer {access_token}"}
+
+
 def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monkeypatch):
     from radar.api import deps
 
@@ -52,10 +58,11 @@ def test_scheduler_routes_keep_behavior_with_generator_discovery_dependency(monk
     app.dependency_overrides[get_db] = lambda: _FakeSession()
     client = TestClient(app)
 
-    run_once = client.post("/api/radar/v1/scheduler/run-once")
-    force_recrawl = client.post("/api/radar/v1/scheduler/source/12/force-recrawl")
-    refresh_seeds = client.post("/api/radar/v1/discovery/12/seed/refresh")
-    reschedule_seeds = client.post("/api/radar/v1/sources/12/reschedule-seeds")
+    headers = _auth_headers()
+    run_once = client.post("/api/radar/v1/scheduler/run-once", headers=headers)
+    force_recrawl = client.post("/api/radar/v1/scheduler/source/12/force-recrawl", headers=headers)
+    refresh_seeds = client.post("/api/radar/v1/discovery/12/seed/refresh", headers=headers)
+    reschedule_seeds = client.post("/api/radar/v1/sources/12/reschedule-seeds", headers=headers)
 
     assert run_once.status_code == 200
     assert run_once.json()["scheduled"] == 1
@@ -119,8 +126,9 @@ def test_refresh_and_reschedule_seeds_run_inside_unit_of_work():
     app.dependency_overrides[get_scheduler_service] = lambda: scheduler
     client = TestClient(app)
 
-    refresh_seeds = client.post("/api/radar/v1/discovery/12/seed/refresh")
-    reschedule_seeds = client.post("/api/radar/v1/sources/12/reschedule-seeds")
+    headers = _auth_headers()
+    refresh_seeds = client.post("/api/radar/v1/discovery/12/seed/refresh", headers=headers)
+    reschedule_seeds = client.post("/api/radar/v1/sources/12/reschedule-seeds", headers=headers)
 
     assert refresh_seeds.status_code == 200
     assert refresh_seeds.json() == {"count": 4, "source_id": 12, "operation": "refresh_seed", "status": "ok"}

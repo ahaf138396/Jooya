@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from radar.api import schemas
 from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
-from radar.api.deps import require_authenticated_user,  get_scheduler_service
+from radar.api.deps import get_scheduler_service, require_role
 from radar.domain.services.scheduler_service import SchedulerService, SourceNotFoundError
 
-router = APIRouter(dependencies=[Depends(require_authenticated_user)], prefix="/scheduler", tags=["scheduler"])
+router = APIRouter(dependencies=[Depends(require_role("admin"))], prefix="/scheduler", tags=["scheduler"])
 
 
 @router.post("/run-once", response_model=schemas.SchedulerRunResponse, responses=ERROR_RESPONSES)

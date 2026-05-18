@@ -8,7 +8,7 @@ import json
 from typing import Any
 from collections import defaultdict, deque
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +18,7 @@ from radar.api import schemas
 from radar.api.routes import auth, debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
 from radar.infra.db import SessionLocal
+from radar.api.deps import require_authenticated_user
 from radar.infra.repositories.api_error_events_repo import add_api_error_event, purge_expired_api_error_events
 from radar.logging_config import configure_logging
 
@@ -172,12 +173,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(health.router, prefix=API_PREFIX)
-    app.include_router(sources.router, prefix=API_PREFIX)
-    app.include_router(discovery.router, prefix=API_PREFIX)
-    app.include_router(scheduler.router, prefix=API_PREFIX)
-    app.include_router(stats.router, prefix=API_PREFIX)
-    app.include_router(debug.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)
+
+    protected_api_router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_authenticated_user)])
+    protected_api_router.include_router(sources.router)
+    protected_api_router.include_router(discovery.router)
+    protected_api_router.include_router(scheduler.router)
+    protected_api_router.include_router(stats.router)
+    protected_api_router.include_router(debug.router)
+    app.include_router(protected_api_router)
 
     rate_limit_buckets: dict[str, deque[float]] = defaultdict(deque)
     rate_limit_window_seconds = max(settings.rate_limit_window_seconds, 1)
@@ -227,6 +231,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
         bucket.append(now)
+        return await call_next(request)
+
+    exempt_paths = {path.rstrip("/") or "/" for path in settings.resolved_auth_exempt_paths}
+    exempt_paths.update({"/", OPENAPI_CONTRACT_PATH})
+
+    @app.middleware("http")
+    async def api_auth_middleware(request: Request, call_next):
+        normalized_path = request.url.path.rstrip("/") or "/"
+        if normalized_path.startswith(API_PREFIX) and normalized_path not in exempt_paths and not normalized_path.startswith(f"{API_PREFIX}/auth"):
+            auth_header = request.headers.get("Authorization", "")
+            if not auth_header.lower().startswith("bearer "):
+                payload = _build_error_response_payload(error_code="unauthorized", message="Unauthorized.", trace_id=_get_trace_id(request))
+                return JSONResponse(status_code=401, content=payload)
         return await call_next(request)
 
     @app.middleware("http")

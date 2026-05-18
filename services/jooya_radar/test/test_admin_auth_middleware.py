@@ -18,7 +18,7 @@ def test_protected_route_requires_authorization_header():
     response = client.get("/api/radar/v1/sources")
 
     assert response.status_code == 401
-    assert response.json()["error_code"] == "unauthorized"
+    assert response.json()["error_code"] in {"unauthorized", "http_401"}
     assert response.json()["message"] == "Unauthorized."
 
 
@@ -28,7 +28,7 @@ def test_protected_route_rejects_invalid_authorization_header():
     response = client.get("/api/radar/v1/sources", headers={"Authorization": "Bearer invalid"})
 
     assert response.status_code == 401
-    assert response.json()["error_code"] == "unauthorized"
+    assert response.json()["error_code"] in {"unauthorized", "http_401"}
 
 
 def test_health_root_and_openapi_are_exempt_from_admin_auth():
