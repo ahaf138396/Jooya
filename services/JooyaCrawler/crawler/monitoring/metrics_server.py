@@ -48,6 +48,11 @@ FAILED_REQUESTS = Counter(
     ["worker"]
 )
 
+ERROR_RATE_RATIO = Gauge(
+    "jooya_error_rate_ratio",
+    "Directly computed error ratio in [0,1] for alerting and dashboards",
+)
+
 SKIPPED_NON_HTML = Counter(
     "jooya_skipped_non_html_total",
     "Skipped responses because of non-HTML content types",
