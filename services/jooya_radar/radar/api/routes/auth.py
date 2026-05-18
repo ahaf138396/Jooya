@@ -20,6 +20,10 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
         audit_repo.log(username=payload.username, event_type="login", success=False, reason="invalid_credentials", ip_address=request.client.host if request.client else None)
         session.commit()
         raise HTTPException(status_code=401, detail='Invalid credentials')
+    if user.must_change_password:
+        audit_repo.log(user_id=user.id, username=user.username, event_type="login", success=False, reason="password_change_required", ip_address=request.client.host if request.client else None)
+        session.commit()
+        raise HTTPException(status_code=403, detail='Password change required before login')
     access, refresh, refresh_claims = issue_token_pair(user_id=str(user.id), role=user.role.value)
     tokens_repo = AuthRefreshTokensRepository(session)
     tokens_repo.store_hash(jti=refresh_claims['jti'], user_id=user.id, token_hash=hash_refresh_token(refresh), expires_at=datetime.fromtimestamp(refresh_claims['exp'], tz=timezone.utc))

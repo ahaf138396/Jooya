@@ -8,6 +8,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from radar.domain.services.auth_service import hash_password
+
 
 revision = "20260518_130000"
 down_revision = "20260518_120000"
@@ -26,8 +28,20 @@ def upgrade() -> None:
         sa.Column("password_hash", sa.String(length=255), nullable=False),
         sa.Column("role", user_role_enum, nullable=False, server_default="admin"),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("must_change_password", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+
+    op.execute(
+        sa.text(
+            """
+            INSERT INTO users (username, password_hash, role, is_active, must_change_password, created_at, updated_at)
+            VALUES (:username, :password_hash, :role, true, true, NOW(), NOW())
+            ON CONFLICT (username) DO NOTHING
+            """
+        ),
+        {"username": "admin", "password_hash": hash_password("1234"), "role": "admin"},
     )
 
     op.create_table(
