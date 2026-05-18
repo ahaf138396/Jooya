@@ -61,3 +61,14 @@ def get_robots_service(session: Session = Depends(get_db)) -> RobotsService:
 
 def get_stats_service(session: Session = Depends(get_db)) -> StatsService:
     return StatsService(SourcesRepository(session), FrontierRepository(session), StatsRepository(session))
+
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import HTTPException
+from radar.api.auth.tokens import decode_and_validate
+
+_bearer = HTTPBearer(auto_error=False)
+
+def require_authenticated_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer)) -> dict:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    return decode_and_validate(credentials.credentials, "access")

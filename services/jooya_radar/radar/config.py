@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     cors_allow_origins: str = Field(default="", alias="CORS_ALLOW_ORIGINS")
     cors_allow_credentials: bool = Field(default=True, alias="CORS_ALLOW_CREDENTIALS")
     radar_admin_token: str = Field(default="", alias="RADAR_ADMIN_TOKEN")
+    jwt_secret_key: str = Field(default="change-me", alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_ttl_minutes: int = Field(default=15, alias="JWT_ACCESS_TTL_MINUTES")
+    jwt_refresh_ttl_days: int = Field(default=30, alias="JWT_REFRESH_TTL_DAYS")
+    jwt_issuer: str = Field(default="jooya-radar", alias="JWT_ISSUER")
+    jwt_audience: str = Field(default="jooya-radar-api", alias="JWT_AUDIENCE")
+    jwt_refresh_rotation_enabled: bool = Field(default=True, alias="JWT_REFRESH_ROTATION_ENABLED")
+    jwt_refresh_reuse_grace_seconds: int = Field(default=0, alias="JWT_REFRESH_REUSE_GRACE_SECONDS")
     radar_admin_protected_paths: str = Field(
         default="/api/radar/v1/sources,/api/radar/v1/scheduler,/api/radar/v1/discovery,/api/radar/v1/debug",
         alias="RADAR_ADMIN_PROTECTED_PATHS",

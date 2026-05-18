@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
 from radar.api import schemas
-from radar.api.routes import debug, discovery, health, scheduler, sources, stats
+from radar.api.routes import auth, debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
 from radar.infra.db import SessionLocal
 from radar.infra.repositories.api_error_events_repo import add_api_error_event, purge_expired_api_error_events
@@ -177,8 +177,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(scheduler.router, prefix=API_PREFIX)
     app.include_router(stats.router, prefix=API_PREFIX)
     app.include_router(debug.router, prefix=API_PREFIX)
+    app.include_router(auth.router, prefix=API_PREFIX)
 
-    admin_protected_paths = tuple(settings.resolved_radar_admin_protected_paths)
     rate_limit_buckets: dict[str, deque[float]] = defaultdict(deque)
     rate_limit_window_seconds = max(settings.rate_limit_window_seconds, 1)
     rate_limit_max_requests = max(settings.rate_limit_max_requests, 1)
@@ -227,26 +227,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
         bucket.append(now)
-        return await call_next(request)
-
-    @app.middleware("http")
-    async def admin_auth_middleware(request: Request, call_next):
-        path = request.url.path
-        is_admin_protected = any(path.startswith(protected_path) for protected_path in admin_protected_paths)
-
-        if is_admin_protected:
-            authorization = request.headers.get("Authorization")
-            expected_header = f"Bearer {settings.radar_admin_token}"
-            if not settings.radar_admin_token or authorization != expected_header:
-                payload = _build_error_response_payload(
-                    error_code="unauthorized",
-                    message="Unauthorized.",
-                    detail="Missing or invalid bearer token.",
-                    trace_id=_get_trace_id(request),
-                )
-                _record_api_error_event(request, status_code=401, payload=payload)
-                return JSONResponse(status_code=401, content=payload)
-
         return await call_next(request)
 
     @app.middleware("http")

@@ -128,6 +128,19 @@ class SourceStats(Base):
     source: Mapped[Source] = relationship("Source", back_populates="stats")
 
 
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+    __table_args__ = (Index("idx_refresh_tokens_user_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    jti: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 class ApiErrorEvent(Base):
     __tablename__ = "api_error_events"
     __table_args__ = (Index("idx_api_error_events_created_at", "created_at"),)
@@ -152,5 +165,6 @@ __all__ = [
     "TaskKind",
     "ErrorCategory",
     "ApiErrorEvent",
+    "RefreshToken",
     "insert",
 ]
