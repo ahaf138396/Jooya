@@ -15,6 +15,7 @@ import type {
   ValidationRequest,
   ValidationResponse,
 } from "../types/generated";
+import { getAccessToken, refreshAccessToken } from "./auth";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
@@ -68,14 +69,31 @@ const buildUrl = (path: string) => {
   }
 };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+type ApiVisibility = "public" | "private";
+
+function withAuthHeaders(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers);
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return { ...init, headers };
+}
+
+async function request<T>(path: string, init?: RequestInit, visibility: ApiVisibility = "private"): Promise<T> {
   const url = buildUrl(path);
+  const firstInit = visibility === "private" ? withAuthHeaders(init) : init;
 
   let response: Response;
   try {
-    response = await fetch(url, init);
+    response = await fetch(url, firstInit);
   } catch (error) {
     throw new Error(`Failed to fetch ${url}: ${(error as Error).message}`);
+  }
+
+  if (visibility === "private" && response.status === 401) {
+    const nextAccessToken = await refreshAccessToken();
+    if (nextAccessToken) {
+      response = await fetch(url, withAuthHeaders(init));
+    }
   }
 
   return handleResponse<T>(response);
@@ -192,9 +210,9 @@ export async function validateUrl(body: ValidationRequest): Promise<ValidationRe
 }
 
 export async function healthz(): Promise<HealthResponse> {
-  return request<HealthResponse>(`/api/radar/v1/healthz`);
+  return request<HealthResponse>(`/api/radar/v1/healthz`, undefined, "public");
 }
 
 export async function readyz(): Promise<ReadyResponse> {
-  return request<ReadyResponse>(`/api/radar/v1/readyz`);
+  return request<ReadyResponse>(`/api/radar/v1/readyz`, undefined, "public");
 }
