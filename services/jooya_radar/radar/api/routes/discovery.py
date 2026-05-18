@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from radar.api import schemas
-from radar.api.deps import get_discovery_service, get_robots_service, get_scheduler_service, get_sources_service
+from radar.api.deps import require_authenticated_user,  get_discovery_service, get_robots_service, get_scheduler_service, get_sources_service
 from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
 from radar.domain.models import FrontierStatus, TaskKind
 from radar.domain.services.discovery_service import DiscoveryService
@@ -13,7 +13,7 @@ from radar.domain.services.scheduler_service import SchedulerService
 from radar.domain.services.sources_service import SourcesService
 from radar.utils.urls import get_host, normalize_url
 
-router = APIRouter(prefix="/discovery", tags=["discovery"])
+router = APIRouter(dependencies=[Depends(require_authenticated_user)], prefix="/discovery", tags=["discovery"])
 
 
 @router.post("/{source_id}/sitemap/refresh", response_model=schemas.OperationResponse, responses=with_not_found())
