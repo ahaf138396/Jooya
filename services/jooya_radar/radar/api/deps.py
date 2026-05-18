@@ -72,3 +72,12 @@ def require_authenticated_user(credentials: HTTPAuthorizationCredentials = Depen
     if credentials is None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
     return decode_and_validate(credentials.credentials, "access")
+
+
+def require_role(role: str):
+    def _require_role(user: dict = Depends(require_authenticated_user)) -> dict:
+        if (user.get("role") or "").lower() != role.lower():
+            raise HTTPException(status_code=403, detail=f"Requires role: {role}")
+        return user
+
+    return _require_role

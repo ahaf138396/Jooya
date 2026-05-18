@@ -5,11 +5,11 @@ from fastapi import APIRouter, Depends
 
 from radar.api import schemas
 from radar.api.error_contracts import ERROR_RESPONSES
-from radar.api.deps import require_authenticated_user,  get_scheduler_service
+from radar.api.deps import get_scheduler_service, require_role
 from radar.domain.models import FrontierStatus
 from radar.domain.services.scheduler_service import SchedulerService
 
-router = APIRouter(dependencies=[Depends(require_authenticated_user)], prefix="/debug", tags=["debug"])
+router = APIRouter(dependencies=[Depends(require_role("admin"))], prefix="/debug", tags=["debug"])
 
 
 @router.get("/frontier/sample", response_model=list[schemas.FrontierEntry], responses=ERROR_RESPONSES)

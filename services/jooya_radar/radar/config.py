@@ -48,9 +48,9 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="jooya-radar-api", alias="JWT_AUDIENCE")
     jwt_refresh_rotation_enabled: bool = Field(default=True, alias="JWT_REFRESH_ROTATION_ENABLED")
     jwt_refresh_reuse_grace_seconds: int = Field(default=0, alias="JWT_REFRESH_REUSE_GRACE_SECONDS")
-    radar_admin_protected_paths: str = Field(
-        default="/api/radar/v1/sources,/api/radar/v1/scheduler,/api/radar/v1/discovery,/api/radar/v1/debug",
-        alias="RADAR_ADMIN_PROTECTED_PATHS",
+    auth_exempt_paths: str = Field(
+        default="/api/radar/v1/healthz,/contracts/api/v1/openapi.json",
+        alias="AUTH_EXEMPT_PATHS",
     )
     rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
     rate_limit_max_requests: int = Field(default=120, alias="RATE_LIMIT_MAX_REQUESTS")
@@ -88,8 +88,8 @@ class Settings(BaseSettings):
         return []
 
     @property
-    def resolved_radar_admin_protected_paths(self) -> list[str]:
-        stripped = self.radar_admin_protected_paths.strip()
+    def resolved_auth_exempt_paths(self) -> list[str]:
+        stripped = self.auth_exempt_paths.strip()
         if not stripped:
             return []
         if stripped.startswith("["):

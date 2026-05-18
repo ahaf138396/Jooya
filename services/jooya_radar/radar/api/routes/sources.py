@@ -6,14 +6,14 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from radar.api import schemas
-from radar.api.deps import require_authenticated_user,  get_scheduler_service, get_sources_service, get_stats_service
+from radar.api.deps import get_scheduler_service, get_sources_service, get_stats_service
 from radar.api.error_contracts import ERROR_RESPONSES, build_error_detail, with_not_found
 from radar.domain.models import SourceKind
 from radar.domain.services.scheduler_service import SchedulerService
 from radar.domain.services.sources_service import SourcesService
 from radar.domain.services.stats_service import StatsService
 
-router = APIRouter(dependencies=[Depends(require_authenticated_user)], prefix="/sources", tags=["sources"])
+router = APIRouter(prefix="/sources", tags=["sources"])
 
 
 @router.post("", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
