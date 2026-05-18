@@ -13,7 +13,7 @@ from radar.api.auth.schemas import (
 )
 from radar.api.auth.tokens import decode_and_validate, hash_refresh_token, issue_token_pair
 from radar.api.deps import get_db, require_authenticated_user
-from radar.domain.services.auth_service import hash_password, verify_password
+from radar.domain.services.auth_service import hash_password, verify_password, verify_password_with_rehash
 from radar.infra.repositories.auth_audit_repo import AuthAuditRepository
 from radar.infra.repositories.auth_refresh_tokens_repo import AuthRefreshTokensRepository
 from radar.infra.repositories.users_repo import UsersRepository
@@ -25,10 +25,19 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
     users_repo = UsersRepository(session)
     audit_repo = AuthAuditRepository(session)
     user = users_repo.find_by_username(payload.username)
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user:
         audit_repo.log(username=payload.username, event_type="login", success=False, reason="invalid_credentials", ip_address=request.client.host if request.client else None)
         session.commit()
         raise HTTPException(status_code=401, detail='Invalid credentials')
+
+    verified, upgraded_hash = verify_password_with_rehash(payload.password, user.password_hash)
+    if not verified:
+        audit_repo.log(username=payload.username, event_type="login", success=False, reason="invalid_credentials", ip_address=request.client.host if request.client else None)
+        session.commit()
+        raise HTTPException(status_code=401, detail='Invalid credentials')
+
+    if upgraded_hash:
+        user.password_hash = upgraded_hash
     if user.must_change_password:
         audit_repo.log(user_id=user.id, username=user.username, event_type="login", success=False, reason="password_change_required", ip_address=request.client.host if request.client else None)
         session.commit()

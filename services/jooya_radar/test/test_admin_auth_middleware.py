@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from radar.config import Settings
+from radar.domain.services.auth_service import hash_password
 from radar.main import create_app
 
 
@@ -47,7 +48,7 @@ class _FakeUsersRepo:
     def find_by_username(self, username: str):
         if username != "admin":
             return None
-        return SimpleNamespace(id=1, username="admin", role=SimpleNamespace(value="admin"), password_hash=hashlib.sha256("correct-password".encode()).hexdigest())
+        return SimpleNamespace(id=1, username="admin", role=SimpleNamespace(value="admin"), password_hash=hash_password("correct-password"), must_change_password=False)
 
 
 class _FakeAuditRepo:
