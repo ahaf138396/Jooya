@@ -6,6 +6,7 @@ Create Date: 2026-05-18 13:00:00
 """
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 revision = "20260518_130000"
@@ -15,7 +16,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    user_role_enum = sa.Enum("admin", name="userrole")
+    user_role_enum = postgresql.ENUM("admin", name="userrole", create_type=False)
     user_role_enum.create(op.get_bind(), checkfirst=True)
 
     op.create_table(
@@ -65,4 +66,4 @@ def downgrade() -> None:
     op.drop_table("auth_refresh_tokens")
 
     op.drop_table("users")
-    sa.Enum(name="userrole").drop(op.get_bind(), checkfirst=True)
+    postgresql.ENUM(name="userrole").drop(op.get_bind(), checkfirst=True)
