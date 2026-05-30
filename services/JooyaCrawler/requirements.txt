@@ -17,3 +17,5 @@ motor
 aiohttp
 psycopg2
 trio
+
+opensearch-py
