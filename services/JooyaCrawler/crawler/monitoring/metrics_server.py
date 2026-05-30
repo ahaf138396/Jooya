@@ -205,6 +205,22 @@ QUEUE_PENDING = Gauge(
     "Number of URLs waiting in queue"
 )
 
+STARTUP_MODE = Gauge(
+    "jooya_crawler_startup_mode",
+    "Crawler startup mode selected at boot (1 for active mode label)",
+    ["mode"],
+)
+
+SCHEMA_READY = Gauge(
+    "jooya_crawler_schema_ready",
+    "Radar frontier schema readiness (1=ready, 0=not ready)",
+)
+
+DEGRADED_DURATION_SECONDS = Gauge(
+    "jooya_crawler_degraded_duration_seconds",
+    "Seconds spent in degraded startup while waiting for Radar schema readiness",
+)
+
 
 BACKPRESSURE_LEVEL = Gauge(
     "jooya_backpressure_level",

@@ -20,7 +20,14 @@ except ImportError:
 # -------------------------------
 # INTERNAL IMPORTS
 # -------------------------------
-from crawler.monitoring.metrics_server import start_metrics_server, QUEUE_PENDING, LATENCY_P95
+from crawler.monitoring.metrics_server import (
+    start_metrics_server,
+    QUEUE_PENDING,
+    LATENCY_P95,
+    STARTUP_MODE,
+    SCHEMA_READY,
+    DEGRADED_DURATION_SECONDS,
+)
 from crawler.storage.postgres.postgres_init import init_postgres
 from crawler.storage.mongo.mongo_storage_manager import MongoStorageManager
 from tortoise import Tortoise
@@ -44,6 +51,26 @@ class WorkerSupervisorConfig:
     lag_scale_down_threshold: int
     latency_scale_up_threshold: float
     latency_scale_down_threshold: float
+
+
+STARTUP_MODE_STRICT = "strict"
+STARTUP_MODE_DEGRADED = "degraded"
+ALLOWED_STARTUP_MODES = {STARTUP_MODE_STRICT, STARTUP_MODE_DEGRADED}
+
+
+@dataclass
+class StartupState:
+    startup_mode: str
+    schema_ready: bool = False
+    degraded_started_at: float | None = None
+    degraded_ended_at: float | None = None
+    workers_started: bool = False
+
+    def degraded_duration_seconds(self) -> float:
+        if self.degraded_started_at is None:
+            return 0.0
+        end_time = self.degraded_ended_at or time.monotonic()
+        return max(0.0, end_time - self.degraded_started_at)
 
 
 class WorkerPoolController:
@@ -124,6 +151,29 @@ def load_worker_supervisor_config(*, default_workers: int) -> WorkerSupervisorCo
     )
 
 
+def resolve_startup_mode(config: object) -> str:
+    raw_mode = (
+        os.getenv("CRAWLER_STARTUP_MODE")
+        or getattr(config, "crawler_startup_mode", None)
+        or STARTUP_MODE_STRICT
+    )
+    mode = str(raw_mode).strip().lower()
+    if mode not in ALLOWED_STARTUP_MODES:
+        logger.warning(
+            "Invalid CRAWLER_STARTUP_MODE='{}'; falling back to strict startup.",
+            raw_mode,
+        )
+        return STARTUP_MODE_STRICT
+    return mode
+
+
+def update_startup_observability(state: StartupState) -> None:
+    for mode in ALLOWED_STARTUP_MODES:
+        STARTUP_MODE.labels(mode=mode).set(1 if mode == state.startup_mode else 0)
+    SCHEMA_READY.set(1 if state.schema_ready else 0)
+    DEGRADED_DURATION_SECONDS.set(state.degraded_duration_seconds())
+
+
 def _get_worker_latency_p95_seconds() -> float:
     try:
         metrics = [sample._value.get() for sample in LATENCY_P95._metrics.values()]
@@ -177,6 +227,69 @@ async def supervise_workers(queue: RadarQueueManager, controller: WorkerPoolCont
             logger.exception("Worker supervisor loop error")
 
         await asyncio.sleep(cfg.check_interval_seconds)
+
+async def bootstrap_after_schema_ready(
+    *,
+    queue: RadarQueueManager,
+    source_bootstrapper: SourceFrontierBootstrapper,
+    worker_controller: WorkerPoolController,
+    state: StartupState,
+) -> None:
+    await queue.refresh_crawled_count()
+    await source_bootstrapper.enqueue_active_source_seeds()
+    await worker_controller.start()
+    state.workers_started = True
+    if state.degraded_started_at is not None and state.degraded_ended_at is None:
+        state.degraded_ended_at = time.monotonic()
+    logger.bind(
+        event="crawler_startup_state",
+        startup_mode=state.startup_mode,
+        schema_ready=True,
+        degraded_duration_seconds=round(state.degraded_duration_seconds(), 3),
+        workers_started=True,
+    ).info("Radar schema ready; crawler workers started.")
+    update_startup_observability(state)
+
+
+async def retry_schema_readiness(
+    *,
+    queue: RadarQueueManager,
+    source_bootstrapper: SourceFrontierBootstrapper,
+    worker_controller: WorkerPoolController,
+    state: StartupState,
+) -> None:
+    retry_delay = max(1.0, float(os.getenv("SCHEMA_READINESS_RETRY_SECONDS", "30")))
+
+    while not state.workers_started:
+        try:
+            await asyncio.sleep(retry_delay)
+            logger.bind(
+                event="schema_readiness_retry",
+                startup_mode=state.startup_mode,
+                schema_ready=state.schema_ready,
+                degraded_duration_seconds=round(state.degraded_duration_seconds(), 3),
+            ).info("Retrying Radar schema readiness preflight.")
+            await queue.preflight_schema()
+            state.schema_ready = True
+            update_startup_observability(state)
+            await bootstrap_after_schema_ready(
+                queue=queue,
+                source_bootstrapper=source_bootstrapper,
+                worker_controller=worker_controller,
+                state=state,
+            )
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            state.schema_ready = False
+            update_startup_observability(state)
+            logger.bind(
+                startup_mode=state.startup_mode,
+                schema_ready=state.schema_ready,
+                degraded_duration_seconds=round(state.degraded_duration_seconds(), 3),
+            ).exception("Radar schema still not ready; remaining in degraded startup mode.")
+
 
 # -------------------------------
 # QUEUE METRIC MONITOR TASK
@@ -257,12 +370,16 @@ async def main() -> None:
         pool_max_size=config.queue_pool_max_size,
     )
 
+    startup_mode = resolve_startup_mode(config)
+    state = StartupState(startup_mode=startup_mode)
+    update_startup_observability(state)
+
     max_connect_attempts = int(os.getenv("QUEUE_CONNECT_RETRIES", 3))
     base_backoff_seconds = float(os.getenv("QUEUE_CONNECT_BACKOFF_BASE_SECONDS", 1.0))
 
     for attempt in range(1, max_connect_attempts + 1):
         try:
-            await queue.connect()
+            await queue.connect(run_schema_preflight=False)
             break
         except Exception:
             logger.exception(
@@ -280,11 +397,10 @@ async def main() -> None:
 
     await queue.warmup()
 
-    # Startup gate: workers should only launch when frontier schema is fully ready.
-    await queue.preflight_schema()
+    # ---- Metrics Server ----
+    metrics_runner, metrics_site = await start_metrics_server(port=8000)
 
     source_bootstrapper = SourceFrontierBootstrapper(queue)
-    await source_bootstrapper.enqueue_active_source_seeds()
 
     # ---- MongoDB ----
     mongo_uri = os.getenv("MONGO_URI") or os.getenv("MONGO_URL") or config.mongo_url
@@ -310,29 +426,94 @@ async def main() -> None:
     validate_worker_pool_ratio(worker_count=worker_count, pool_max_size=queue.pool_max_size)
 
     worker_controller = WorkerPoolController(queue, mongo, initial_workers=worker_count)
-    await worker_controller.start()
+    monitor_task: asyncio.Task | None = None
+    supervisor_task: asyncio.Task | None = None
+    readiness_task: asyncio.Task | None = None
 
-    # ---- Metrics Server ----
-    metrics_runner, metrics_site = await start_metrics_server(port=8000)
+    try:
+        # Startup gate: workers should only launch when frontier schema is fully ready.
+        await queue.preflight_schema()
+        state.schema_ready = True
+        update_startup_observability(state)
+        await bootstrap_after_schema_ready(
+            queue=queue,
+            source_bootstrapper=source_bootstrapper,
+            worker_controller=worker_controller,
+            state=state,
+        )
+    except Exception:
+        state.schema_ready = False
+        if startup_mode == STARTUP_MODE_STRICT:
+            update_startup_observability(state)
+            logger.exception("Radar schema preflight failed in strict startup mode; shutting down.")
+            await worker_controller.stop_all()
+            if metrics_runner is not None:
+                await metrics_runner.shutdown()
+                await metrics_runner.cleanup()
+            await queue.close()
+            await mongo.close()
+            await Tortoise.close_connections()
+            shutdown_process_pool()
+            raise
 
-    # ---- Queue Metric Monitor ----
-    monitor_task = asyncio.create_task(monitor_queue_size(queue))
-    supervisor_task = asyncio.create_task(supervise_workers(queue, worker_controller, supervisor_cfg))
+        state.degraded_started_at = time.monotonic()
+        update_startup_observability(state)
+        logger.bind(
+            startup_mode=state.startup_mode,
+            schema_ready=state.schema_ready,
+            degraded_duration_seconds=round(state.degraded_duration_seconds(), 3),
+            workers_started=state.workers_started,
+        ).exception("Radar schema preflight exhausted; starting in degraded mode without crawler workers.")
+        readiness_task = asyncio.create_task(
+            retry_schema_readiness(
+                queue=queue,
+                source_bootstrapper=source_bootstrapper,
+                worker_controller=worker_controller,
+                state=state,
+            )
+        )
+
+    if state.workers_started:
+        monitor_task = asyncio.create_task(monitor_queue_size(queue))
+        supervisor_task = asyncio.create_task(supervise_workers(queue, worker_controller, supervisor_cfg))
 
     shutdown_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     configure_signal_handlers(loop=loop, shutdown_event=shutdown_event)
 
-    logger.info("Crawler system started successfully.")
+    logger.bind(
+        event="crawler_startup_state",
+        startup_mode=state.startup_mode,
+        schema_ready=state.schema_ready,
+        degraded_duration_seconds=round(state.degraded_duration_seconds(), 3),
+        workers_started=state.workers_started,
+    ).info("Crawler system started.")
 
     try:
-        await shutdown_event.wait()
+        while not shutdown_event.is_set():
+            update_startup_observability(state)
+
+            if state.workers_started and monitor_task is None:
+                monitor_task = asyncio.create_task(monitor_queue_size(queue))
+                supervisor_task = asyncio.create_task(supervise_workers(queue, worker_controller, supervisor_cfg))
+
+            try:
+                await asyncio.wait_for(shutdown_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                continue
     except asyncio.CancelledError:
         pass
     finally:
-        monitor_task.cancel()
-        supervisor_task.cancel()
-        await asyncio.gather(monitor_task, supervisor_task, return_exceptions=True)
+        tasks_to_cancel = [
+            task
+            for task in (monitor_task, supervisor_task, readiness_task)
+            if task is not None
+        ]
+        for task in tasks_to_cancel:
+            task.cancel()
+        if tasks_to_cancel:
+            await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
+
         await worker_controller.stop_all()
 
         if metrics_runner is not None:
