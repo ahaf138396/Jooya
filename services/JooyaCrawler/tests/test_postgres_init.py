@@ -59,8 +59,11 @@ def test_ensure_page_metadata_columns_executes_additive_alters(monkeypatch):
     asyncio.run(postgres_init._ensure_page_metadata_columns())
 
     scripts = [call.args[0] for call in execute_mock.await_args_list]
-    assert len(scripts) == 7
-    assert all("ALTER TABLE IF EXISTS page_metadata" in script for script in scripts)
+    assert len(scripts) == 4
+    assert any("ALTER TABLE IF EXISTS page_metadata" in script for script in scripts)
+    assert any("ALTER TABLE IF EXISTS page_metadata_analytics" in script for script in scripts)
     assert any("ADD COLUMN IF NOT EXISTS language_confidence" in script for script in scripts)
     assert any("ADD COLUMN IF NOT EXISTS spam_score" in script for script in scripts)
     assert any("ADD COLUMN IF NOT EXISTS spam_flags" in script for script in scripts)
+    assert any("CREATE TABLE IF NOT EXISTS page_metadata_analytics" in script for script in scripts)
+    assert any("INSERT INTO page_metadata_analytics" in script for script in scripts)

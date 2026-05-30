@@ -41,7 +41,7 @@ from crawler.utils.filters import is_valid_link
 # Models
 from crawler.storage.models.page_model import CrawledPage
 from crawler.storage.models.outbound_link_model import OutboundLink
-from crawler.storage.models.page_metadata_model import PageMetadata
+from crawler.storage.models.page_metadata_model import PageMetadata, PageMetadataAnalytics
 from crawler.storage.models.crawl_error_log_model import CrawlErrorLog
 from crawler.storage.models.domain_crawl_policy_model import DomainCrawlPolicy
 from crawler.storage.postgres.domain_policy_repo import register_successful_fetch
@@ -1181,13 +1181,35 @@ class Worker:
                     content_preview=extract_result.text,
                 )
 
-                # Metadata (single row per page, updated on recrawl)
-                await PageMetadata.update_or_create(
+                # Metadata core (small hot-path row) and analytics (wide/high-churn row).
+                metadata, _ = await PageMetadata.update_or_create(
                     page=page,
+                    defaults={
+                        "canonical_url": extract_result.canonical,
+                        "extractor_version": quality_metrics.get("extractor_version"),
+                        "hash_text": canonical_hash,
+                        "hash_html": html_hash,
+                        "near_dup_fingerprint": near_dup_fp_hex,
+                        "page_domain": domain,
+                        "source_id": task.source_id,
+                        "skip_indexing": decision.get("skip_indexing"),
+                        "is_exact_duplicate": bool(exact_duplicate_of),
+                        "is_near_duplicate": bool(near_duplicate_of),
+                        "duplicate_of_page_id": exact_duplicate_of or near_duplicate_of,
+                        "is_feed": decision.get("page_kind") == PageKind.FEED,
+                        "is_feed_or_category": decision.get("is_feed_or_category", False),
+                        "is_feed_hint_by_url": feed_hint_by_url,
+                        "is_feed_detected_by_content": is_feed_detected_by_content,
+                        "document_kind_detected": document_kind,
+                    },
+                    using_db=conn,
+                )
+
+                await PageMetadataAnalytics.update_or_create(
+                    metadata=metadata,
                     defaults={
                         "html_length": extract_result.html_length,
                         "text_length": extract_result.text_length,
-                        "canonical_url": extract_result.canonical,
                         "link_count": len(extract_result.links),
                         "word_count": quality_metrics.get("word_count"),
                         "longest_block": quality_metrics.get("longest_block"),
@@ -1195,32 +1217,21 @@ class Worker:
                         "short_word_ratio": quality_metrics.get("short_word_ratio"),
                         "repetition_penalty": quality_metrics.get("repetition_penalty"),
                         "unique_word_ratio": quality_metrics.get("unique_word_ratio"),
+                        "unique_word_ratio_norm": quality_metrics.get("unique_word_ratio_norm"),
+                        "unique_word_ratio_raw": quality_metrics.get("unique_word_ratio_raw"),
+                        "boilerplate_ratio": quality_metrics.get("boilerplate_ratio"),
                         "content_quality": decision.get("content_quality"),
                         "content_score": decision.get("content_score"),
                         "quality_confidence": quality_metrics.get("quality_confidence"),
                         "extraction_method": quality_metrics.get("extraction_method"),
-                        "hash_text": canonical_hash,
-                        "hash_html": html_hash,
-                        "near_dup_fingerprint": near_dup_fp_hex,
-                        "page_domain": domain,
-                        "source_id": task.source_id,
-                        "skip_indexing": decision.get("skip_indexing"),
                         "language_confidence": quality_metrics.get("language_confidence"),
                         "language_token_purity": quality_metrics.get("language_token_purity"),
                         "language_script_consistency": quality_metrics.get("language_script_consistency"),
                         "language_gate_triggered": decision.get("language_gate_triggered", False),
-                        "is_exact_duplicate": bool(exact_duplicate_of),
-                        "is_near_duplicate": bool(near_duplicate_of),
-                        "duplicate_of_page_id": exact_duplicate_of or near_duplicate_of,
                         "near_dup_score": near_dup_score,
                         "spam_score": decision.get("spam_score"),
                         "spam_flags": decision.get("spam_flags", []),
                         "spam_gate_triggered": decision.get("spam_gate_triggered", False),
-                        "is_feed": decision.get("page_kind") == PageKind.FEED,
-                        "is_feed_or_category": decision.get("is_feed_or_category", False),
-                        "is_feed_hint_by_url": feed_hint_by_url,
-                        "is_feed_detected_by_content": is_feed_detected_by_content,
-                        "document_kind_detected": document_kind,
                     },
                     using_db=conn,
                 )

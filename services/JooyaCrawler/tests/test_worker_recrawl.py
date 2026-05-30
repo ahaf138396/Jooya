@@ -152,16 +152,22 @@ async def test_process_url_recrawl_updates_metadata_without_unique_violation(mon
     monkeypatch.setattr(worker_module.CrawledPage, "update_or_create", _fake_update_or_create)
 
     metadata_by_page: dict[str, dict] = {}
+    analytics_by_page: dict[str, dict] = {}
 
     async def _fake_metadata_update_or_create(page, defaults, using_db):
         created = page.url not in metadata_by_page
         metadata_by_page[page.url] = defaults
         return metadata_by_page[page.url], created
 
+    async def _fake_analytics_update_or_create(metadata, defaults, using_db):
+        analytics_by_page["https://example.com/post"] = defaults
+        return analytics_by_page["https://example.com/post"], True
+
     async def _unexpected_create(*args, **kwargs):
         raise AssertionError("PageMetadata.create must not be used in recrawl path")
 
     monkeypatch.setattr(worker_module.PageMetadata, "update_or_create", _fake_metadata_update_or_create)
+    monkeypatch.setattr(worker_module.PageMetadataAnalytics, "update_or_create", _fake_analytics_update_or_create)
     monkeypatch.setattr(worker_module.PageMetadata, "create", _unexpected_create)
     async def _fake_page_decision_update_or_create(*args, **kwargs):
         return None, True
@@ -180,9 +186,9 @@ async def test_process_url_recrawl_updates_metadata_without_unique_violation(mon
 
     assert len(metadata_by_page) == 1
     assert metadata_by_page["https://example.com/post"]["canonical_url"] == "https://example.com/c2"
-    assert metadata_by_page["https://example.com/post"]["html_length"] == 120
-    assert metadata_by_page["https://example.com/post"]["quality_confidence"] == 0.87
-    assert metadata_by_page["https://example.com/post"]["extraction_method"] == "ml_ensemble|sentence_ml"
+    assert analytics_by_page["https://example.com/post"]["html_length"] == 120
+    assert analytics_by_page["https://example.com/post"]["quality_confidence"] == 0.87
+    assert analytics_by_page["https://example.com/post"]["extraction_method"] == "ml_ensemble|sentence_ml"
     assert page_defaults_history[0]["status_code"] == 200
     assert len(page_defaults_history[0]["title"]) == 500
     assert len(page_defaults_history[0]["content_preview"]) == 1000
@@ -262,7 +268,11 @@ async def test_process_url_persists_outbound_links_with_bulk_create(monkeypatch)
     async def _fake_page_decision_update_or_create(*args, **kwargs):
         return {}, True
 
+    async def _fake_analytics_update_or_create(*args, **kwargs):
+        return {}, True
+
     monkeypatch.setattr(worker_module.PageMetadata, "update_or_create", _fake_metadata_update_or_create)
+    monkeypatch.setattr(worker_module.PageMetadataAnalytics, "update_or_create", _fake_analytics_update_or_create)
     monkeypatch.setattr(worker_module.PageDecision, "update_or_create", _fake_page_decision_update_or_create)
 
     captured = {}
@@ -382,7 +392,11 @@ async def test_process_url_fallbacks_when_anchor_text_column_missing(monkeypatch
     async def _fake_page_decision_update_or_create(*args, **kwargs):
         return {}, True
 
+    async def _fake_analytics_update_or_create(*args, **kwargs):
+        return {}, True
+
     monkeypatch.setattr(worker_module.PageMetadata, "update_or_create", _fake_metadata_update_or_create)
+    monkeypatch.setattr(worker_module.PageMetadataAnalytics, "update_or_create", _fake_analytics_update_or_create)
     monkeypatch.setattr(worker_module.PageDecision, "update_or_create", _fake_page_decision_update_or_create)
 
     class _FakeOutboundLink:
@@ -477,6 +491,10 @@ async def test_process_url_marks_duplicate_with_canonical_reference(monkeypatch)
 
     monkeypatch.setattr(worker_module.CrawledPage, "update_or_create", _fake_update_or_create)
     monkeypatch.setattr(worker_module.PageMetadata, "update_or_create", _fake_metadata_update_or_create)
+    async def _fake_analytics_update_or_create(*args, **kwargs):
+        return {}, True
+
+    monkeypatch.setattr(worker_module.PageMetadataAnalytics, "update_or_create", _fake_analytics_update_or_create)
     async def _fake_page_decision_update_or_create(*args, **kwargs):
         return {}, True
 
