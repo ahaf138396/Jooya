@@ -108,6 +108,7 @@ class RadarQueueManager:
             raise RuntimeError("Database configuration is missing. Set RADAR_DATABASE_URL or DATABASE_URL.")
 
         self.pool: Optional[asyncpg.Pool] = None
+        self.schema_ready = False
 
         raw_max_depth = os.getenv("MAX_DEPTH")
         try:
@@ -181,7 +182,7 @@ class RadarQueueManager:
         return value
 
     # -------------------------------------------------------
-    async def connect(self) -> None:
+    async def connect(self, *, run_schema_preflight: bool = True) -> None:
         if self.pool is None:
             try:
                 self.pool = await asyncpg.create_pool(
@@ -190,20 +191,30 @@ class RadarQueueManager:
                     max_size=self.pool_max_size,
                 )
                 logger.info("Connected to Radar frontier database")
-                await self.preflight_schema()
 
-                if self.max_pages is not None:
-                    async with self.pool.acquire() as conn:
-                        self.crawled_count = await conn.fetchval(
-                            "SELECT count(*) FROM urls_frontier WHERE status=$1",
-                            STATUS_DONE,
-                        )
+                if run_schema_preflight:
+                    await self.preflight_schema()
+
+                if run_schema_preflight:
+                    await self.refresh_crawled_count()
             except Exception:
                 logger.exception("Failed to connect to Radar database")
                 if self.pool:
                     await self.pool.close()
                 self.pool = None
+                self.schema_ready = False
                 raise
+
+
+    async def refresh_crawled_count(self) -> None:
+        if self.max_pages is None or not self.pool or not self.schema_ready:
+            return
+
+        async with self.pool.acquire() as conn:
+            self.crawled_count = await conn.fetchval(
+                "SELECT count(*) FROM urls_frontier WHERE status=$1",
+                STATUS_DONE,
+            )
 
     async def preflight_schema(self) -> None:
         if not self.pool:
@@ -218,8 +229,11 @@ class RadarQueueManager:
 
             missing_dependencies = self._resolve_missing_schema_dependencies(row)
             if not missing_dependencies:
+                self.schema_ready = True
                 logger.info("Radar schema preflight passed.")
                 return
+
+            self.schema_ready = False
 
             logger.error(
                 "Radar schema preflight failed (attempt {}/{}). Missing dependencies: {}",
@@ -270,6 +284,7 @@ class RadarQueueManager:
         if self.pool:
             await self.pool.close()
             self.pool = None
+        self.schema_ready = False
     # -------------------------------------------------------
     async def warmup(self) -> None:
         if not self.pool:
