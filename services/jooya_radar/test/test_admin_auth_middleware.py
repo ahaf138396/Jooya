@@ -23,32 +23,60 @@ class _FakeSession:
 
 
 class _FakeTokensRepo:
-    store: dict[str, str] = {}
+    store: dict[str, SimpleNamespace] = {}
 
     def __init__(self, _session):
         pass
 
     def store_hash(self, *, jti: str, user_id: int, token_hash: str, expires_at):
-        self.store[jti] = token_hash
+        self.store[jti] = SimpleNamespace(
+            jti=jti,
+            token_hash=token_hash,
+            user_id=user_id,
+            expires_at=expires_at,
+            revoked_at=None,
+        )
+
+    def find_by_jti(self, jti: str):
+        return self.store.get(jti)
 
     def find_active_by_jti(self, jti: str):
-        token_hash = self.store.get(jti)
-        if not token_hash:
+        token = self.store.get(jti)
+        if not token or token.revoked_at is not None:
             return None
-        return SimpleNamespace(jti=jti, token_hash=token_hash, user_id=1)
+        return token
 
     def revoke(self, token):
-        self.store.pop(token.jti, None)
+        token.revoked_at = datetime.now(timezone.utc)
+
+    def revoke_all_for_user(self, user_id: int):
+        for token in self.store.values():
+            if token.user_id == user_id:
+                token.revoked_at = datetime.now(timezone.utc)
 
 
 class _FakeUsersRepo:
+    user = SimpleNamespace(
+        id=1,
+        username="admin",
+        role=SimpleNamespace(value="admin"),
+        password_hash=hash_password("correct-password"),
+        must_change_password=False,
+        is_active=True,
+    )
+
     def __init__(self, _session):
         pass
 
     def find_by_username(self, username: str):
         if username != "admin":
             return None
-        return SimpleNamespace(id=1, username="admin", role=SimpleNamespace(value="admin"), password_hash=hash_password("correct-password"), must_change_password=False)
+        return self.user
+
+    def find_active_by_id(self, user_id: int):
+        if user_id != self.user.id or not self.user.is_active:
+            return None
+        return self.user
 
 
 class _FakeAuditRepo:
@@ -159,7 +187,7 @@ def test_refresh_success_rotation_and_reuse_or_revoked_rejected():
 
 def test_private_endpoints_require_authentication_and_admin_role():
     client = _client()
-    for method, path in [("get", "/api/radar/v1/sources"), ("get", "/api/radar/v1/stats"), ("post", "/api/radar/v1/scheduler/run-once")]:
+    for method, path in [("get", "/api/radar/v1/sources"), ("get", "/api/radar/v1/stats/sources"), ("post", "/api/radar/v1/scheduler/run-once")]:
         response = getattr(client, method)(path)
         assert response.status_code == 401
         _error_contract_assertion(response.json())

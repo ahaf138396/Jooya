@@ -39,7 +39,6 @@ class Settings(BaseSettings):
     env: str = Field(default="dev", alias="ENV")
     cors_allow_origins: str = Field(default="", alias="CORS_ALLOW_ORIGINS")
     cors_allow_credentials: bool = Field(default=True, alias="CORS_ALLOW_CREDENTIALS")
-    radar_admin_token: str = Field(default="", alias="RADAR_ADMIN_TOKEN")
     jwt_secret_key: str = Field(default="change-me", alias="JWT_SECRET_KEY")
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_access_ttl_minutes: int = Field(default=15, alias="JWT_ACCESS_TTL_MINUTES")
@@ -48,10 +47,7 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="jooya-radar-api", alias="JWT_AUDIENCE")
     jwt_refresh_rotation_enabled: bool = Field(default=True, alias="JWT_REFRESH_ROTATION_ENABLED")
     jwt_refresh_reuse_grace_seconds: int = Field(default=0, alias="JWT_REFRESH_REUSE_GRACE_SECONDS")
-    auth_exempt_paths: str = Field(
-        default="/api/radar/v1/healthz,/contracts/api/v1/openapi.json",
-        alias="AUTH_EXEMPT_PATHS",
-    )
+    jwt_refresh_revoke_all_on_reuse: bool = Field(default=True, alias="JWT_REFRESH_REVOKE_ALL_ON_REUSE")
     rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
     rate_limit_max_requests: int = Field(default=120, alias="RATE_LIMIT_MAX_REQUESTS")
 
@@ -86,15 +82,6 @@ class Settings(BaseSettings):
                 "http://127.0.0.1:3000",
             ]
         return []
-
-    @property
-    def resolved_auth_exempt_paths(self) -> list[str]:
-        stripped = self.auth_exempt_paths.strip()
-        if not stripped:
-            return []
-        if stripped.startswith("["):
-            return [path.strip() for path in json.loads(stripped) if path.strip()]
-        return [path.strip() for path in stripped.split(",") if path.strip()]
 
     @property
     def resolved_radar_frontier_terminal_statuses(self) -> list[str]:

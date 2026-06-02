@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from radar.api.deps import get_db, get_scheduler_service
+from radar.api.deps import get_db, get_scheduler_service, require_authenticated_user
 from radar.config import Settings
 from radar.domain.services.scheduler_service import SourceNotFoundError
 from radar.main import create_app
@@ -25,12 +25,13 @@ def _make_client_with_scheduler(scheduler):
     app = create_app(Settings())
     app.dependency_overrides[get_db] = lambda: _FakeSession()
     app.dependency_overrides[get_scheduler_service] = lambda: scheduler
+    app.dependency_overrides[require_authenticated_user] = lambda: {"sub": "1", "role": "admin"}
     return TestClient(app)
 
 
 def test_force_recrawl_returns_404_for_missing_source():
     class _MissingSourceScheduler:
-        def force_recrawl(self, source_id: int, now):
+        def force_recrawl(self, source_id: int, now, **kwargs):
             raise SourceNotFoundError(f"Source not found: {source_id}")
 
     client = _make_client_with_scheduler(_MissingSourceScheduler())
@@ -46,7 +47,7 @@ def test_force_recrawl_returns_404_for_missing_source():
 
 def test_force_recrawl_returns_success_for_existing_source_with_candidates():
     class _ExistingSourceScheduler:
-        def force_recrawl(self, source_id: int, now):
+        def force_recrawl(self, source_id: int, now, **kwargs):
             return 3
 
     client = _make_client_with_scheduler(_ExistingSourceScheduler())
@@ -58,7 +59,7 @@ def test_force_recrawl_returns_success_for_existing_source_with_candidates():
 
 def test_force_recrawl_returns_success_with_zero_count_for_existing_source():
     class _NoCandidatesScheduler:
-        def force_recrawl(self, source_id: int, now):
+        def force_recrawl(self, source_id: int, now, **kwargs):
             return 0
 
     client = _make_client_with_scheduler(_NoCandidatesScheduler())
