@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     jwt_refresh_revoke_all_on_reuse: bool = Field(default=True, alias="JWT_REFRESH_REVOKE_ALL_ON_REUSE")
     rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
     rate_limit_max_requests: int = Field(default=120, alias="RATE_LIMIT_MAX_REQUESTS")
+    auth_exempt_paths: str = Field(
+        default="healthz,auth/login,auth/refresh,auth/logout,/contracts/api/v1/openapi.json",
+        alias="AUTH_EXEMPT_PATHS",
+    )
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -89,6 +93,28 @@ class Settings(BaseSettings):
         if not stripped:
             return ["DONE", "FAILED", "SKIPPED_ROBOTS"]
         return [token.strip().upper() for token in stripped.split(",") if token.strip()]
+
+    @property
+    def resolved_auth_exempt_paths(self) -> list[str]:
+        """Return public paths exempt from the default Radar API auth gate.
+
+        Entries can be absolute paths (``/api/radar/v1/healthz`` or
+        ``/contracts/api/v1/openapi.json``), paths relative to the Radar API
+        prefix (``healthz``), or prefix globs ending in ``/**``.
+        """
+        stripped = self.auth_exempt_paths.strip()
+        if not stripped:
+            return []
+        paths: list[str] = []
+        for raw_path in stripped.split(","):
+            path = raw_path.strip()
+            if not path:
+                continue
+            if not path.startswith("/"):
+                path = "/api/radar/v1/" + path.lstrip("/")
+            paths.append(path.rstrip("/") if path != "/" else path)
+        return paths
+
 
 def normalize_database_url(dsn: str) -> str:
     """Normalize DSN variants to SQLAlchemy-compatible URLs."""

@@ -199,8 +199,37 @@ def test_private_endpoints_require_authentication_and_admin_role():
     _error_contract_assertion(forbidden.json())
 
 
-def test_health_root_and_openapi_are_exempt_from_admin_auth():
+def test_health_root_openapi_and_login_are_exempt_from_default_api_auth():
     client = _client()
     assert client.get("/").status_code == 200
     assert client.get("/contracts/api/v1/openapi.json").status_code == 200
     assert client.get("/api/radar/v1/healthz").status_code == 200
+    assert _login(client)["status"] == 200
+
+
+def test_readyz_is_protected_by_default_api_auth():
+    client = _client()
+    response = client.get("/api/radar/v1/readyz")
+    assert response.status_code == 401
+    _error_contract_assertion(response.json())
+
+
+def test_custom_auth_exempt_paths_can_publish_specific_api_path_only():
+    app = create_app(
+        Settings(
+            jwt_secret_key=JWT_SECRET,
+            jwt_issuer=JWT_ISSUER,
+            jwt_audience=JWT_AUDIENCE,
+            auth_exempt_paths="auth/login",
+        )
+    )
+    app.dependency_overrides.clear()
+
+    from radar.api.deps import get_db
+
+    app.dependency_overrides[get_db] = lambda: _FakeSession()
+    client = TestClient(app)
+
+    assert _login(client)["status"] == 200
+    assert client.get("/api/radar/v1/healthz").status_code == 401
+    assert client.get("/api/radar/v1/stats/sources").status_code == 401

@@ -18,7 +18,7 @@ from radar.api import schemas
 from radar.api.routes import auth, debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
 from radar.infra.db import SessionLocal
-from radar.api.deps import require_authenticated_user
+from radar.api.deps import require_authenticated_api_user
 from radar.api.auth.tokens import configure_auth_settings
 from radar.infra.repositories.api_error_events_repo import add_api_error_event, purge_expired_api_error_events
 from radar.logging_config import configure_logging
@@ -172,18 +172,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=OPENAPI_CONTRACT_PATH,
+        dependencies=[Depends(require_authenticated_api_user)],
     )
+    app.state.settings = settings
 
-    app.include_router(health.router, prefix=API_PREFIX)
-    app.include_router(auth.router, prefix=API_PREFIX)
-
-    protected_api_router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_authenticated_user)])
-    protected_api_router.include_router(sources.router)
-    protected_api_router.include_router(discovery.router)
-    protected_api_router.include_router(scheduler.router)
-    protected_api_router.include_router(stats.router)
-    protected_api_router.include_router(debug.router)
-    app.include_router(protected_api_router)
+    api_router = APIRouter(prefix=API_PREFIX)
+    api_router.include_router(health.router)
+    api_router.include_router(auth.router)
+    api_router.include_router(sources.router)
+    api_router.include_router(discovery.router)
+    api_router.include_router(scheduler.router)
+    api_router.include_router(stats.router)
+    api_router.include_router(debug.router)
+    app.include_router(api_router)
 
     rate_limit_buckets: dict[str, deque[float]] = defaultdict(deque)
     rate_limit_window_seconds = max(settings.rate_limit_window_seconds, 1)

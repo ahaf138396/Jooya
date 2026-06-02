@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from radar.api.deps import get_db, get_scheduler_service, require_authenticated_user
+from radar.api.deps import get_db, get_scheduler_service, require_authenticated_api_user, require_authenticated_user
 from radar.config import Settings
 from radar.domain.services.scheduler_service import SourceNotFoundError
 from radar.main import create_app
@@ -25,7 +25,9 @@ def _make_client_with_scheduler(scheduler):
     app = create_app(Settings())
     app.dependency_overrides[get_db] = lambda: _FakeSession()
     app.dependency_overrides[get_scheduler_service] = lambda: scheduler
-    app.dependency_overrides[require_authenticated_user] = lambda: {"sub": "1", "role": "admin"}
+    admin_user = {"sub": "1", "role": "admin"}
+    app.dependency_overrides[require_authenticated_api_user] = lambda: admin_user
+    app.dependency_overrides[require_authenticated_user] = lambda: admin_user
     return TestClient(app)
 
 
