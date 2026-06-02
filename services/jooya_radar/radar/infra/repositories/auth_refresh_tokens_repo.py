@@ -13,8 +13,20 @@ class AuthRefreshTokensRepository:
         self.session.flush()
         return token
 
+    def find_by_jti(self, jti: str) -> AuthRefreshToken | None:
+        return self.session.query(AuthRefreshToken).filter(AuthRefreshToken.jti == jti).first()
+
     def find_active_by_jti(self, jti: str) -> AuthRefreshToken | None:
-        return self.session.query(AuthRefreshToken).filter(AuthRefreshToken.jti == jti, AuthRefreshToken.revoked_at.is_(None)).first()
+        now = datetime.now(timezone.utc)
+        return (
+            self.session.query(AuthRefreshToken)
+            .filter(
+                AuthRefreshToken.jti == jti,
+                AuthRefreshToken.revoked_at.is_(None),
+                AuthRefreshToken.expires_at > now,
+            )
+            .first()
+        )
 
     def revoke(self, token: AuthRefreshToken) -> None:
         token.revoked_at = datetime.now(timezone.utc)

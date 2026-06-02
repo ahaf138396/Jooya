@@ -66,3 +66,27 @@ def test_robots_fetch_failure_policy_config(monkeypatch):
     settings = Settings()
 
     assert settings.robots_fetch_failure_policy == "strict"
+
+
+def test_jwt_auth_and_rotation_settings(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET_KEY", "unit-test-secret")
+    monkeypatch.setenv("JWT_ALGORITHM", "HS256")
+    monkeypatch.setenv("JWT_ACCESS_TTL_MINUTES", "10")
+    monkeypatch.setenv("JWT_REFRESH_TTL_DAYS", "14")
+    monkeypatch.setenv("JWT_ISSUER", "issuer")
+    monkeypatch.setenv("JWT_AUDIENCE", "audience")
+    monkeypatch.setenv("JWT_REFRESH_ROTATION_ENABLED", "true")
+    monkeypatch.setenv("JWT_REFRESH_REUSE_GRACE_SECONDS", "5")
+    monkeypatch.setenv("JWT_REFRESH_REVOKE_ALL_ON_REUSE", "true")
+
+    settings = Settings()
+
+    assert settings.jwt_secret_key == "unit-test-secret"
+    assert settings.jwt_algorithm == "HS256"
+    assert settings.jwt_access_ttl_minutes == 10
+    assert settings.jwt_refresh_ttl_days == 14
+    assert settings.jwt_issuer == "issuer"
+    assert settings.jwt_audience == "audience"
+    assert settings.jwt_refresh_rotation_enabled is True
+    assert settings.jwt_refresh_reuse_grace_seconds == 5
+    assert settings.jwt_refresh_revoke_all_on_reuse is True

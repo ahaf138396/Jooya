@@ -11,7 +11,7 @@ from radar.api.auth.schemas import (
     RefreshRequest,
     TokenPairResponse,
 )
-from radar.api.auth.tokens import decode_and_validate, hash_refresh_token, issue_token_pair
+from radar.api.auth.tokens import decode_and_validate, get_auth_settings, hash_refresh_token, issue_token_pair
 from radar.api.deps import get_db, require_authenticated_user
 from radar.domain.services.auth_service import hash_password, verify_password, verify_password_with_rehash
 from radar.infra.repositories.auth_audit_repo import AuthAuditRepository
@@ -49,30 +49,64 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
     session.commit()
     return TokenPairResponse(access_token=access, refresh_token=refresh)
 
-@router.post('/refresh', response_model=TokenPairResponse)
+@router.post("/refresh", response_model=TokenPairResponse)
 def refresh_tokens(payload: RefreshRequest, session: Session = Depends(get_db)):
-    claims=decode_and_validate(payload.refresh_token, 'refresh')
-    repo=AuthRefreshTokensRepository(session)
-    stored=repo.find_active_by_jti(claims['jti'])
-    if not stored or stored.token_hash != hash_refresh_token(payload.refresh_token):
-        raise HTTPException(status_code=401, detail='Refresh token invalid or revoked')
-    repo.revoke(stored)
-    access, refresh, refresh_claims = issue_token_pair(user_id=claims['sub'], role=claims.get('role','admin'))
-    repo.store_hash(jti=refresh_claims['jti'], user_id=stored.user_id, token_hash=hash_refresh_token(refresh), expires_at=datetime.fromtimestamp(refresh_claims['exp'], tz=timezone.utc))
+    claims = decode_and_validate(payload.refresh_token, "refresh")
+    settings = get_auth_settings()
+    tokens_repo = AuthRefreshTokensRepository(session)
+    users_repo = UsersRepository(session)
+
+    stored = tokens_repo.find_by_jti(claims["jti"])
+    if not stored:
+        raise HTTPException(status_code=401, detail="Refresh token invalid or revoked")
+
+    presented_hash = hash_refresh_token(payload.refresh_token)
+    if stored.revoked_at is not None or stored.token_hash != presented_hash:
+        if settings.jwt_refresh_revoke_all_on_reuse:
+            tokens_repo.revoke_all_for_user(stored.user_id)
+            session.commit()
+        raise HTTPException(status_code=401, detail="Refresh token invalid or revoked")
+
+    active_stored = tokens_repo.find_active_by_jti(claims["jti"])
+    if not active_stored:
+        raise HTTPException(status_code=401, detail="Refresh token invalid or revoked")
+
+    user = users_repo.find_active_by_id(stored.user_id)
+    if not user:
+        tokens_repo.revoke(stored)
+        session.commit()
+        raise HTTPException(status_code=401, detail="Refresh token invalid or revoked")
+
+    tokens_repo.revoke(stored)
+
+    access, refresh, refresh_claims = issue_token_pair(user_id=str(user.id), role=user.role.value)
+    tokens_repo.store_hash(
+        jti=refresh_claims["jti"],
+        user_id=user.id,
+        token_hash=hash_refresh_token(refresh),
+        expires_at=datetime.fromtimestamp(refresh_claims["exp"], tz=timezone.utc),
+    )
     session.commit()
     return TokenPairResponse(access_token=access, refresh_token=refresh)
 
-@router.post('/logout')
+
+@router.post("/logout", response_model=AuthStatusResponse)
 def logout(payload: LogoutRequest, request: Request, session: Session = Depends(get_db)):
-    claims=decode_and_validate(payload.refresh_token, 'refresh')
-    repo=AuthRefreshTokensRepository(session)
+    claims = decode_and_validate(payload.refresh_token, "refresh")
+    tokens_repo = AuthRefreshTokensRepository(session)
     audit_repo = AuthAuditRepository(session)
-    stored=repo.find_active_by_jti(claims['jti'])
-    if stored:
-        repo.revoke(stored)
-        audit_repo.log(user_id=stored.user_id, username=claims['sub'], event_type="logout", success=True, ip_address=request.client.host if request.client else None)
+    stored = tokens_repo.find_active_by_jti(claims["jti"])
+    if stored and stored.token_hash == hash_refresh_token(payload.refresh_token):
+        tokens_repo.revoke(stored)
+        audit_repo.log(
+            user_id=stored.user_id,
+            username=claims["sub"],
+            event_type="logout",
+            success=True,
+            ip_address=request.client.host if request.client else None,
+        )
         session.commit()
-    return {"status":"ok"}
+    return AuthStatusResponse(status="ok")
 
 
 @router.get('/me', response_model=AuthMeResponse)

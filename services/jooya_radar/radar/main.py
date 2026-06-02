@@ -19,6 +19,7 @@ from radar.api.routes import auth, debug, discovery, health, scheduler, sources,
 from radar.config import Settings, get_settings
 from radar.infra.db import SessionLocal
 from radar.api.deps import require_authenticated_user
+from radar.api.auth.tokens import configure_auth_settings
 from radar.infra.repositories.api_error_events_repo import add_api_error_event, purge_expired_api_error_events
 from radar.logging_config import configure_logging
 
@@ -163,6 +164,7 @@ def _record_api_error_event(request: Request, *, status_code: int, payload: dict
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    configure_auth_settings(settings)
 
     app = FastAPI(
         title="Jooya Radar",
@@ -231,19 +233,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
         bucket.append(now)
-        return await call_next(request)
-
-    exempt_paths = {path.rstrip("/") or "/" for path in settings.resolved_auth_exempt_paths}
-    exempt_paths.update({"/", OPENAPI_CONTRACT_PATH})
-
-    @app.middleware("http")
-    async def api_auth_middleware(request: Request, call_next):
-        normalized_path = request.url.path.rstrip("/") or "/"
-        if normalized_path.startswith(API_PREFIX) and normalized_path not in exempt_paths and not normalized_path.startswith(f"{API_PREFIX}/auth"):
-            auth_header = request.headers.get("Authorization", "")
-            if not auth_header.lower().startswith("bearer "):
-                payload = _build_error_response_payload(error_code="unauthorized", message="Unauthorized.", trace_id=_get_trace_id(request))
-                return JSONResponse(status_code=401, content=payload)
         return await call_next(request)
 
     @app.middleware("http")
