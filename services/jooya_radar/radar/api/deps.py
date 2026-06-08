@@ -4,9 +4,11 @@ from __future__ import annotations
 from collections.abc import Generator
 
 import httpx
-from fastapi import Depends
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from radar.api.auth.tokens import decode_and_validate
 from radar.config import get_settings
 from radar.domain.services.discovery_service import DiscoveryService
 from radar.domain.services.robots_service import RobotsService
@@ -62,16 +64,47 @@ def get_robots_service(session: Session = Depends(get_db)) -> RobotsService:
 def get_stats_service(session: Session = Depends(get_db)) -> StatsService:
     return StatsService(SourcesRepository(session), FrontierRepository(session), StatsRepository(session))
 
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from fastapi import HTTPException
-from radar.api.auth.tokens import decode_and_validate
 
+API_PREFIX = "/api/radar/v1"
 _bearer = HTTPBearer(auto_error=False)
+
+
+def _normalize_path(path: str) -> str:
+    if path != "/":
+        return path.rstrip("/")
+    return path
+
+
+def _path_matches_exemption(path: str, exempt_path: str) -> bool:
+    normalized_path = _normalize_path(path)
+    normalized_exempt = _normalize_path(exempt_path)
+    if normalized_exempt.endswith("/**"):
+        prefix = normalized_exempt[:-3].rstrip("/")
+        return normalized_path == prefix or normalized_path.startswith(f"{prefix}/")
+    return normalized_path == normalized_exempt
+
+
+def is_auth_exempt_path(path: str, exempt_paths: list[str]) -> bool:
+    return any(_path_matches_exemption(path, exempt_path) for exempt_path in exempt_paths)
+
 
 def require_authenticated_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer)) -> dict:
     if credentials is None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
     return decode_and_validate(credentials.credentials, "access")
+
+
+def require_authenticated_api_user(
+    request: Request, credentials: HTTPAuthorizationCredentials = Depends(_bearer)
+) -> dict | None:
+    """Protect Radar API routes by default, allowing only configured public paths."""
+    path = _normalize_path(request.url.path)
+    settings = getattr(request.app.state, "settings", None) or get_settings()
+    if not path.startswith(f"{API_PREFIX}/") and path != API_PREFIX:
+        return None
+    if is_auth_exempt_path(path, settings.resolved_auth_exempt_paths):
+        return None
+    return require_authenticated_user(credentials)
 
 
 def require_role(role: str):

@@ -90,3 +90,13 @@ def test_jwt_auth_and_rotation_settings(monkeypatch):
     assert settings.jwt_refresh_rotation_enabled is True
     assert settings.jwt_refresh_reuse_grace_seconds == 5
     assert settings.jwt_refresh_revoke_all_on_reuse is True
+
+
+def test_auth_exempt_paths_support_relative_absolute_and_glob_entries():
+    settings = Settings(auth_exempt_paths="healthz,/contracts/api/v1/openapi.json,debug/public/**")
+
+    assert settings.resolved_auth_exempt_paths == [
+        "/api/radar/v1/healthz",
+        "/contracts/api/v1/openapi.json",
+        "/api/radar/v1/debug/public/**",
+    ]
