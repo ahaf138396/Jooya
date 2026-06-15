@@ -7,3 +7,4 @@ core/networks/
 .idea/
 core/.env
 core/configs/structure_only1.sql
+*.code-*
