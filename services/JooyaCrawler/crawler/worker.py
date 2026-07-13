@@ -892,11 +892,14 @@ class Worker:
                     "error": None,
                 })()
             domain = get_domain(url)
+            robots_fail_mode = getattr(self.robots_handler, "fail_mode", RobotsFailMode.DENY)
+            robots_fail_mode_value = getattr(robots_fail_mode, "value", str(robots_fail_mode))
+
             logger.info(
                 "[{}] robots check domain={} mode={} allowed={} reason={} source={}",
                 self.name,
                 domain,
-                self.robots_handler.fail_mode.value,
+                robots_fail_mode_value,
                 robots_result.allowed,
                 robots_result.reason,
                 robots_result.source,
@@ -905,21 +908,21 @@ class Worker:
             if not robots_result.allowed:
                 ROBOTS_SKIPPED.labels(worker=worker_label).inc()
                 if robots_result.reason in {RobotsReason.FETCH_ERROR.value, RobotsReason.PARSE_ERROR.value}:
-                    ROBOTS_FAIL_CLOSED.labels(mode=self.robots_handler.fail_mode.value).inc()
+                    ROBOTS_FAIL_CLOSED.labels(mode=robots_fail_mode_value).inc()
                 logger.info(f"[{self.name}] Blocked by robots policy: {url}; reason={robots_result.reason}")
                 await self.queue.mark_done(task.id, None)
                 return
 
             if (
                 robots_result.reason in {RobotsReason.FETCH_ERROR.value, RobotsReason.PARSE_ERROR.value}
-                and self.robots_handler.fail_mode == RobotsFailMode.ALLOW
+                and robots_fail_mode == RobotsFailMode.ALLOW
             ):
-                ROBOTS_FAIL_OPEN.labels(mode=self.robots_handler.fail_mode.value).inc()
+                ROBOTS_FAIL_OPEN.labels(mode=robots_fail_mode_value).inc()
                 logger.warning(
                     "[{}] robots fail-open audit domain={} mode={} url={} reason={} error={}",
                     self.name,
                     domain,
-                    self.robots_handler.fail_mode.value,
+                    robots_fail_mode_value,
                     url,
                     robots_result.reason,
                     robots_result.error,

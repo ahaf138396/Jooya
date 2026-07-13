@@ -1,7 +1,7 @@
 from urllib.parse import urlparse
 
 
-DECISION_VERSION = "decision:v5"
+DECISION_VERSION = "decision:v3"
 
 
 HIGH_QUALITY = "HIGH"
@@ -85,6 +85,8 @@ def make_page_decision(*, features: dict) -> dict:
 
     spam_score, spam_flags = _extract_spam_diagnostics(features)
 
+    has_explicit_language_confidence = "language_confidence" in features
+    has_explicit_language_token_purity = "language_token_purity" in features
     language_confidence = float(features.get("language_confidence", persian_char_ratio) or 0.0)
     language_token_purity = float(features.get("language_token_purity", 1.0) or 0.0)
     language_min_confidence = float(features.get("language_purity_min_confidence", 0.35) or 0.35)
@@ -131,14 +133,22 @@ def make_page_decision(*, features: dict) -> dict:
 
     if hard_low:
         content_quality = LOW_QUALITY
-    elif content_score >= 72:
+    elif content_score >= 90:
         content_quality = HIGH_QUALITY
     elif content_score >= 22:
         content_quality = MEDIUM_QUALITY
     else:
         content_quality = LOW_QUALITY
 
-    low_extraction_confidence = (
+    has_extraction_confidence = any(
+        key in features
+        for key in (
+            "extraction_confidence_top1",
+            "extraction_confidence_gap_top1_top2",
+            "extraction_confidence_variance",
+        )
+    )
+    low_extraction_confidence = has_extraction_confidence and (
         extraction_conf_top1 < 0.62
         or extraction_conf_gap < 0.08
         or extraction_conf_var < 0.002
@@ -153,8 +163,8 @@ def make_page_decision(*, features: dict) -> dict:
         content_quality = LOW_QUALITY
 
     language_gate_triggered = (
-        language_confidence < language_min_confidence
-        or language_token_purity < language_min_confidence
+        (has_explicit_language_confidence and language_confidence < language_min_confidence)
+        or (has_explicit_language_token_purity and language_token_purity < language_min_confidence)
     )
 
     skip_indexing = content_quality == LOW_QUALITY

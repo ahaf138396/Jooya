@@ -36,6 +36,10 @@ class RobotsResult:
     fetched_at: Optional[datetime]
     error: Optional[str] = None
 
+    def __bool__(self) -> bool:
+        """Preserve the historical bool contract of ``is_allowed`` callers."""
+        return self.allowed
+
 
 @dataclass(frozen=True)
 class _RobotsCacheEntry:
