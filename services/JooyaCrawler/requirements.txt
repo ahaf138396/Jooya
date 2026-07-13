@@ -17,5 +17,7 @@ motor
 aiohttp
 psycopg2
 trio
-
+aiohttp
+anyio
+python-dotenv
 opensearch-py
