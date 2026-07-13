@@ -832,7 +832,7 @@ class PageProcessor:
             cleaned.append(s)
 
         if cleaned:
-            return " ".join(cleaned)
+            return "\n".join(cleaned)
         return self._clean(text)
 
     def _prune_hidden_content(self, soup: BeautifulSoup) -> None:
