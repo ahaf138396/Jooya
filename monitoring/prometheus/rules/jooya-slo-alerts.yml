@@ -1,0 +1,24 @@
+groups:
+  - name: jooya-slo-alerts
+    rules:
+      - alert: JooyaApiHighErrorRate
+        expr: sum(rate(jooya_api_error_events_total[5m])) > 0.05
+        for: 10m
+        labels: {severity: page, slo: availability}
+        annotations:
+          summary: Radar API error rate is above the production SLO budget.
+          runbook: docs/ops/production-readiness-runbook.md#radar-api-errors
+      - alert: JooyaCrawlerHighFailureRate
+        expr: sum(rate(jooya_crawler_pages_failed_total[10m])) > 0.1
+        for: 15m
+        labels: {severity: ticket, slo: freshness}
+        annotations:
+          summary: Crawler failures are sustained and may impact indexing freshness.
+          runbook: docs/ops/production-readiness-runbook.md#crawler-failures
+      - alert: JooyaOpenSearchIndexerFailures
+        expr: sum(rate(jooya_opensearch_index_failure_total[5m])) > 0
+        for: 5m
+        labels: {severity: page, slo: search-freshness}
+        annotations:
+          summary: OpenSearch indexer is writing records to the dead-letter path.
+          runbook: docs/ops/production-readiness-runbook.md#opensearch-indexer-failures

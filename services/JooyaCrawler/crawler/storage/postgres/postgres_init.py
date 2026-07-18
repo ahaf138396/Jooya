@@ -265,6 +265,17 @@ async def init_postgres() -> None:
         },
     )
 
-    await _ensure_page_metadata_columns()
-    await Tortoise.generate_schemas(safe=True)
-    logger.info("PostgreSQL tables created or verified.")
+    auto_schema = os.getenv("CRAWLER_AUTO_INIT_SCHEMA", "true").strip().lower() in {"1", "true", "yes", "on"}
+    production_like = os.getenv("ENV", "dev").strip().lower() in {"prod", "production", "stage", "staging"}
+    if production_like and auto_schema:
+        raise RuntimeError(
+            "CRAWLER_AUTO_INIT_SCHEMA must be disabled in production. "
+            "Run Radar Alembic migrations as the single database schema authority before starting crawler workers."
+        )
+
+    if auto_schema:
+        await _ensure_page_metadata_columns()
+        await Tortoise.generate_schemas(safe=True)
+        logger.info("PostgreSQL tables created or verified by crawler compatibility auto-init.")
+    else:
+        logger.info("Crawler schema auto-init disabled; relying on Alembic-managed database schema.")

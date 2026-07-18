@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     jwt_refresh_revoke_all_on_reuse: bool = Field(default=True, alias="JWT_REFRESH_REVOKE_ALL_ON_REUSE")
     rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
     rate_limit_max_requests: int = Field(default=120, alias="RATE_LIMIT_MAX_REQUESTS")
+    rate_limit_backend: str = Field(default="memory", alias="RATE_LIMIT_BACKEND")
+    redis_url: Optional[str] = Field(default=None, alias="REDIS_URL")
     auth_exempt_paths: str = Field(
         default="healthz,auth/login,auth/refresh,auth/logout,/contracts/api/v1/openapi.json",
         alias="AUTH_EXEMPT_PATHS",
@@ -60,6 +62,34 @@ class Settings(BaseSettings):
         extra="ignore",
         populate_by_name=True,
     )
+
+
+    @model_validator(mode="after")
+    def validate_production_safety(self) -> "Settings":
+        """Fail fast on unsafe production configuration.
+
+        Development keeps permissive defaults, but production-like environments
+        must not start with placeholder secrets or process-local controls that
+        break under horizontal scaling.
+        """
+        if self.env.lower() not in {"prod", "production", "stage", "staging"}:
+            return self
+
+        weak_jwt_values = {"", "change-me", "changeme", "secret", "admin", "password"}
+        if self.jwt_secret_key.strip().lower() in weak_jwt_values or len(self.jwt_secret_key.strip()) < 32:
+            raise ValueError(
+                "Unsafe JWT_SECRET_KEY for production: provide a high-entropy secret "
+                "from a secret manager or protected environment variable."
+            )
+
+        if self.rate_limit_backend.strip().lower() != "redis":
+            raise ValueError(
+                "RATE_LIMIT_BACKEND=redis is required in production so rate limits "
+                "are enforced across all API replicas."
+            )
+        if not self.redis_url:
+            raise ValueError("REDIS_URL is required when RATE_LIMIT_BACKEND=redis in production.")
+        return self
 
     @property
     def resolved_database_url(self) -> str:

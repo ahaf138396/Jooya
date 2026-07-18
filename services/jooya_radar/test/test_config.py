@@ -100,3 +100,34 @@ def test_auth_exempt_paths_support_relative_absolute_and_glob_entries():
         "/contracts/api/v1/openapi.json",
         "/api/radar/v1/debug/public/**",
     ]
+
+
+def test_production_rejects_placeholder_jwt_secret(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "change-me")
+    monkeypatch.setenv("RATE_LIMIT_BACKEND", "redis")
+    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
+
+    with pytest.raises(ValueError, match="Unsafe JWT_SECRET_KEY"):
+        Settings()
+
+
+def test_production_requires_distributed_rate_limiter(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "x" * 48)
+    monkeypatch.setenv("RATE_LIMIT_BACKEND", "memory")
+
+    with pytest.raises(ValueError, match="RATE_LIMIT_BACKEND=redis"):
+        Settings()
+
+
+def test_production_accepts_secret_manager_and_redis_config(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "x" * 48)
+    monkeypatch.setenv("RATE_LIMIT_BACKEND", "redis")
+    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
+
+    settings = Settings()
+
+    assert settings.rate_limit_backend == "redis"
+    assert settings.redis_url == "redis://redis:6379/0"
