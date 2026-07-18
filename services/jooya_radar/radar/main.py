@@ -169,8 +169,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="Jooya Radar",
         version="0.1.0",
-        docs_url=None,
-        redoc_url=None,
+        docs_url="/docs",
+        redoc_url="/redoc",
         openapi_url=OPENAPI_CONTRACT_PATH,
         dependencies=[Depends(require_authenticated_api_user)],
     )
