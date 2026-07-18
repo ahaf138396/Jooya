@@ -33,7 +33,9 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
 
-    op.execute(
+    # اصلاح شده: استفاده از کانکشن مستقیم برای اجرای کوئری به همراه پارامترها
+    connection = op.get_bind()
+    connection.execute(
         sa.text(
             """
             INSERT INTO users (username, password_hash, role, is_active, must_change_password, created_at, updated_at)
