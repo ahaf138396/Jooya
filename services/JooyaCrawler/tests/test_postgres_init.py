@@ -67,3 +67,14 @@ def test_ensure_page_metadata_columns_executes_additive_alters(monkeypatch):
     assert any("ADD COLUMN IF NOT EXISTS spam_flags" in script for script in scripts)
     assert any("CREATE TABLE IF NOT EXISTS page_metadata_analytics" in script for script in scripts)
     assert any("INSERT INTO page_metadata_analytics" in script for script in scripts)
+
+
+def test_init_postgres_rejects_auto_schema_in_production(monkeypatch):
+    monkeypatch.setattr(postgres_init, "load_environment", lambda: None)
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("CRAWLER_AUTO_INIT_SCHEMA", "true")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://crawler:secret@db:5432/crawler_db")
+    monkeypatch.setattr(postgres_init.Tortoise, "init", AsyncMock())
+
+    with pytest.raises(RuntimeError, match="CRAWLER_AUTO_INIT_SCHEMA must be disabled"):
+        asyncio.run(postgres_init.init_postgres())
