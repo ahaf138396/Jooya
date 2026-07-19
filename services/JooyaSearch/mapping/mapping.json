@@ -1,0 +1,212 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "max_result_window": 10000,
+
+      "similarity": {
+        "custom_bm25": {
+          "type": "BM25",
+          "k1": 1.5,
+          "b": 0.6
+        }
+      }
+    },
+
+    "analysis": {
+
+      "char_filter": {
+        "persian_normalizer_char": {
+          "type": "mapping",
+          "mappings": [
+            "ي=>ی",
+            "ك=>ک",
+            "\\u200C=>",
+            "\\u200B=>",
+            "٠=>0", "١=>1", "٢=>2", "٣=>3", "٤=>4",
+            "٥=>5", "٦=>6", "٧=>7", "٨=>8", "٩=>9",
+            "۰=>0", "۱=>1", "۲=>2", "۳=>3", "۴=>4",
+            "۵=>5", "۶=>6", "۷=>7", "۸=>8", "۹=>9"
+          ]
+        }
+      },
+
+      "filter": {
+        "persian_stop": {
+          "type": "stop",
+          "stopwords": "_persian_"
+        },
+
+        "persian_stemmer": {
+          "type": "stemmer",
+          "language": "persian"
+        },
+
+        "persian_synonyms": {
+          "type": "synonym",
+          "synonyms_path": "analysis/persian_synonyms.txt",
+          "updateable": true
+        },
+
+        "autocomplete_filter": {
+          "type": "edge_ngram",
+          "min_gram": 2,
+          "max_gram": 15
+        },
+
+        "shingle_filter": {
+          "type": "shingle",
+          "min_shingle_size": 2,
+          "max_shingle_size": 3,
+          "output_unigrams": false
+        }
+      },
+
+      "analyzer": {
+        "persian_custom_analyzer": {
+          "type": "custom",
+          "char_filter": ["persian_normalizer_char"],
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "persian_stop",
+            "persian_synonyms",
+            "persian_stemmer"
+          ]
+        },
+
+        "persian_exact_analyzer": {
+          "type": "custom",
+          "char_filter": ["persian_normalizer_char"],
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "persian_stop"
+          ]
+        },
+
+        "autocomplete_analyzer": {
+          "type": "custom",
+          "char_filter": ["persian_normalizer_char"],
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "autocomplete_filter"
+          ]
+        },
+
+        "shingle_analyzer": {
+          "type": "custom",
+          "char_filter": ["persian_normalizer_char"],
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "persian_stop",
+            "shingle_filter"
+          ]
+        }
+      }
+    }
+  },
+
+  "mappings": {
+    "properties": {
+
+      "url": {
+        "type": "keyword"
+      },
+
+      "title": {
+        "type": "text",
+        "analyzer": "persian_custom_analyzer",
+        "similarity": "custom_bm25",
+        "copy_to": "all_text",
+        "fields": {
+          "exact": {
+            "type": "text",
+            "analyzer": "persian_exact_analyzer",
+            "similarity": "custom_bm25"
+          },
+          "autocomplete": {
+            "type": "text",
+            "analyzer": "autocomplete_analyzer",
+            "search_analyzer": "persian_exact_analyzer"
+          },
+          "shingle": {
+            "type": "text",
+            "analyzer": "shingle_analyzer"
+          },
+          "keyword": {
+            "type": "keyword",
+            "ignore_above": 256
+          }
+        }
+      },
+
+      "title_suggest": {
+        "type": "completion",
+        "analyzer": "persian_exact_analyzer",
+        "search_analyzer": "persian_exact_analyzer",
+        "preserve_separators": true,
+        "preserve_position_increments": true,
+        "max_input_length": 50
+      },
+
+      "content": {
+        "type": "text",
+        "analyzer": "persian_custom_analyzer",
+        "similarity": "custom_bm25",
+        "copy_to": "all_text",
+        "fields": {
+          "exact": {
+            "type": "text",
+            "analyzer": "persian_exact_analyzer",
+            "similarity": "custom_bm25"
+          },
+          "shingle": {
+            "type": "text",
+            "analyzer": "shingle_analyzer"
+          }
+        }
+      },
+
+      "all_text": {
+        "type": "text",
+        "analyzer": "persian_custom_analyzer",
+        "similarity": "custom_bm25"
+      },
+
+      "content_preview": {
+        "type": "text",
+        "index": false
+      },
+
+      "domain": { "type": "keyword" },
+      "language": { "type": "keyword" },
+      "source_name": { "type": "keyword" },
+      "source_id": { "type": "integer" },
+      "source_category": { "type": "keyword" },
+
+      "keywords": {
+        "type": "keyword",
+        "fields": {
+          "text": {
+            "type": "text",
+            "analyzer": "persian_custom_analyzer"
+          }
+        }
+      },
+
+      "content_score": { "type": "integer" },
+      "word_count": { "type": "integer" },
+      "page_rank": { "type": "float" },
+
+      "fetched_at": { "type": "date" },
+      "published_at": { "type": "date" },
+
+      "is_duplicate": { "type": "boolean" },
+      "skip_indexing": { "type": "boolean" }
+    }
+  }
+}
