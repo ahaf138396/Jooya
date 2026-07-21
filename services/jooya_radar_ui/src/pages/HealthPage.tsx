@@ -3,12 +3,17 @@ import { healthz, readyz } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
 import { isHealthyHealthz, isReadyReadyz } from "../utils/healthStatus";
 
-export default function HealthPage() {
+interface HealthPageProps {
+  canCheckReadiness?: boolean;
+}
+
+export default function HealthPage({ canCheckReadiness = false }: HealthPageProps) {
   const [health, setHealth] = useState<string | null>(null);
   const [ready, setReady] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [readyError, setReadyError] = useState<string | null>(null);
   const [hasData, setHasData] = useState(false);
   const [lastCheck, setLastCheck] = useState<string | null>(null);
 
@@ -20,10 +25,24 @@ export default function HealthPage() {
         setChecking(true);
       }
       setError(null);
-      const [h, r] = await Promise.all([healthz(), readyz()]);
+      setReadyError(null);
+      const h = await healthz();
       setHealth(h.status);
-      setReady(r.status);
       setHasData(true);
+
+      if (canCheckReadiness) {
+        try {
+          const r = await readyz();
+          setReady(r.status);
+        } catch (err) {
+          setReady(null);
+          setReadyError(err instanceof Error ? err.message : "Readiness check failed");
+        }
+      } else {
+        setReady(null);
+        setReadyError("Sign in to view readiness.");
+      }
+
       setLastCheck(new Date().toLocaleTimeString());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Health check failed");
@@ -38,7 +57,7 @@ export default function HealthPage() {
 
   useEffect(() => {
     void check(true);
-  }, []);
+  }, [canCheckReadiness]);
 
   return (
     <div className="space-y-6">
@@ -71,6 +90,7 @@ export default function HealthPage() {
         <div className={`rounded-lg border ${isReadyReadyz(ready) ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"} p-4 shadow-sm`}>
           <h3 className="text-base font-semibold text-gray-900">Readiness</h3>
           <p className="mt-2 text-sm font-medium text-gray-800">{ready === null ? "Unknown" : ready}</p>
+          {readyError && <p className="mt-2 text-xs font-medium text-red-700">{readyError}</p>}
         </div>
         </div>
       )}

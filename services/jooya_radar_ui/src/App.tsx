@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import AppLayout from "./layouts/AppLayout";
 import OverviewPage from "./pages/OverviewPage";
 import SourcesPage from "./pages/SourcesPage";
@@ -9,13 +9,21 @@ import FrontierPage from "./pages/FrontierPage";
 import SchedulerPage from "./pages/SchedulerPage";
 import UrlInspectorPage from "./pages/UrlInspectorPage";
 import HealthPage from "./pages/HealthPage";
-import { getRefreshToken, login, logout } from "./api/auth";
+import { getRefreshToken, login, logout, refreshAccessToken, subscribeToAuthState } from "./api/auth";
 import { useI18n } from "./i18n";
 
 const pageDefs = ["overview", "sources", "source-detail", "stats", "discovery", "frontier", "scheduler", "url-inspector", "health"] as const;
 
 export default function App() {
   const { t, locale } = useI18n();
+  const [activeKey, setActiveKey] = useState<(typeof pageDefs)[number]>("health");
+  const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(!getRefreshToken());
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const pages = useMemo(
     () => [
       { key: "overview", label: t("overview"), component: <OverviewPage />, public: false },
@@ -26,17 +34,40 @@ export default function App() {
       { key: "frontier", label: t("frontier"), component: <FrontierPage />, public: false },
       { key: "scheduler", label: t("scheduler"), component: <SchedulerPage />, public: false },
       { key: "url-inspector", label: t("urlInspector"), component: <UrlInspectorPage />, public: false },
-      { key: "health", label: t("health"), component: <HealthPage />, public: true },
+      { key: "health", label: t("health"), component: <HealthPage canCheckReadiness={isAuthenticated} />, public: true },
     ],
-    [t]
+    [isAuthenticated, t]
   );
 
-  const [activeKey, setActiveKey] = useState<(typeof pageDefs)[number]>("health");
-  const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(getRefreshToken()));
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
+  useEffect(() => {
+    let isMounted = true;
+    const unsubscribe = subscribeToAuthState((nextIsAuthenticated) => {
+      setIsAuthenticated(nextIsAuthenticated);
+      if (!nextIsAuthenticated) {
+        setActiveKey("health");
+      }
+    });
+
+    const restoreSession = async () => {
+      const refreshToken = getRefreshToken();
+      if (!refreshToken) {
+        setIsAuthReady(true);
+        return;
+      }
+
+      const accessToken = await refreshAccessToken();
+      if (!isMounted) return;
+      setIsAuthenticated(Boolean(accessToken));
+      setIsAuthReady(true);
+    };
+
+    void restoreSession();
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
 
   const activePage = useMemo(() => {
     if (activeKey === "sources") {
@@ -88,16 +119,22 @@ export default function App() {
     <AppLayout>
       {!isAuthenticated ? (
         <section className="mb-6 rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5 shadow-sm">
-          <div className="mb-4">
-            <h3 className="text-lg font-semibold text-slate-900">{t("loginTitle")}</h3>
-            <p className="text-sm text-slate-600">{t("loginHint")}</p>
-          </div>
-          <form onSubmit={onLogin} className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
-            <label className="text-sm font-medium text-slate-700">{t("username")}<input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 shadow-inner" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
-            <label className="text-sm font-medium text-slate-700">{t("password")}<input type="password" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 shadow-inner" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-            <button type="submit" className="rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow">{t("login")}</button>
-          </form>
-          {authError && <p className="mt-2 text-sm text-red-600">{authError}</p>}
+          {!isAuthReady ? (
+            <p className="text-sm font-medium text-slate-600">{t("restoringSession")}</p>
+          ) : (
+            <>
+              <div className="mb-4">
+                <h3 className="text-lg font-semibold text-slate-900">{t("loginTitle")}</h3>
+                <p className="text-sm text-slate-600">{t("loginHint")}</p>
+              </div>
+              <form onSubmit={onLogin} className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
+                <label className="text-sm font-medium text-slate-700">{t("username")}<input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 shadow-inner" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
+                <label className="text-sm font-medium text-slate-700">{t("password")}<input type="password" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 shadow-inner" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                <button type="submit" className="rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow">{t("login")}</button>
+              </form>
+              {authError && <p className="mt-2 text-sm text-red-600">{authError}</p>}
+            </>
+          )}
         </section>
       ) : (
         <div className="mb-4 flex justify-end">

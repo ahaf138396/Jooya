@@ -1,3 +1,6 @@
+import { buildUrl } from "./config";
+import { readApiErrorMessage } from "./errors";
+
 export type TokenPair = {
   access_token: string;
   refresh_token: string;
@@ -5,23 +8,30 @@ export type TokenPair = {
 };
 
 const REFRESH_TOKEN_STORAGE_KEY = "jooya.refresh_token";
+const AUTH_STATE_CHANGE_EVENT = "jooya:auth-state-change";
 
 let accessTokenMemory: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
 
-const getApiBaseUrl = () => {
-  if (import.meta.env.DEV) return "";
-  const envBase = (import.meta.env.VITE_BASE_URL ?? "").trim();
-  if (envBase) return envBase.replace(/\/+$/, "");
-  return typeof window !== "undefined" ? window.location.origin.replace(/\/+$/, "") : "";
+type AuthStateChangeDetail = {
+  isAuthenticated: boolean;
 };
 
-const API_BASE_URL = getApiBaseUrl();
+function emitAuthStateChange(isAuthenticated: boolean) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<AuthStateChangeDetail>(AUTH_STATE_CHANGE_EVENT, { detail: { isAuthenticated } }));
+}
 
-const buildUrl = (path: string) => {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${API_BASE_URL}${normalizedPath}`;
-};
+export function subscribeToAuthState(handler: (isAuthenticated: boolean) => void) {
+  if (typeof window === "undefined") return () => undefined;
+
+  const listener = (event: Event) => {
+    handler(Boolean((event as CustomEvent<AuthStateChangeDetail>).detail?.isAuthenticated));
+  };
+
+  window.addEventListener(AUTH_STATE_CHANGE_EVENT, listener);
+  return () => window.removeEventListener(AUTH_STATE_CHANGE_EVENT, listener);
+}
 
 export function setAccessToken(token: string | null) {
   accessTokenMemory = token;
@@ -48,6 +58,7 @@ export function getRefreshToken() {
 export function clearAuthState() {
   setAccessToken(null);
   setRefreshToken(null);
+  emitAuthStateChange(false);
 }
 
 export async function login(username: string, password: string): Promise<TokenPair> {
@@ -56,23 +67,27 @@ export async function login(username: string, password: string): Promise<TokenPa
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
-  if (!res.ok) throw new Error(await res.text() || `Login failed with ${res.status}`);
+  if (!res.ok) throw new Error(await readApiErrorMessage(res, `Login failed with ${res.status}`));
   const pair = (await res.json()) as TokenPair;
   setAccessToken(pair.access_token);
   setRefreshToken(pair.refresh_token);
+  emitAuthStateChange(true);
   return pair;
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = getRefreshToken();
-  if (refreshToken) {
-    await fetch(buildUrl("/api/radar/v1/auth/logout"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
+  try {
+    const refreshToken = getRefreshToken();
+    if (refreshToken) {
+      await fetch(buildUrl("/api/radar/v1/auth/logout"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    }
+  } finally {
+    clearAuthState();
   }
-  clearAuthState();
 }
 
 export async function refreshAccessToken(): Promise<string | null> {
@@ -85,11 +100,17 @@ export async function refreshAccessToken(): Promise<string | null> {
       return null;
     }
 
-    const res = await fetch(buildUrl("/api/radar/v1/auth/refresh"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(buildUrl("/api/radar/v1/auth/refresh"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    } catch {
+      clearAuthState();
+      return null;
+    }
 
     if (!res.ok) {
       clearAuthState();
@@ -99,6 +120,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     const pair = (await res.json()) as TokenPair;
     setAccessToken(pair.access_token);
     setRefreshToken(pair.refresh_token);
+    emitAuthStateChange(true);
     return pair.access_token;
   })();
 

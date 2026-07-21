@@ -16,58 +16,10 @@ import type {
   ValidationResponse,
 } from "../types/generated";
 import { getAccessToken, refreshAccessToken } from "./auth";
+import { buildUrl } from "./config";
+import { readApiErrorMessage } from "./errors";
 
 const jsonHeaders = { "Content-Type": "application/json" };
-
-const getApiBaseUrl = () => {
-  // In dev we always rely on the Vite proxy to avoid CORS issues.
-  if (import.meta.env.DEV) return "";
-
-  const envBase = (import.meta.env.VITE_BASE_URL ?? "").trim();
-  if (envBase) {
-    const normalized = envBase.replace(/\/+$/, "");
-
-    try {
-      const parsed = new URL(normalized);
-      const host = parsed.hostname.toLowerCase();
-      const isContainerOnlyHost =
-        host !== "localhost" &&
-        host !== "127.0.0.1" &&
-        host !== "::1" &&
-        !host.includes(".");
-
-      // In browser deployments, internal Docker DNS hosts (e.g. "radar")
-      // are not resolvable from the end-user network and break API calls.
-      // For those cases we force same-origin mode and rely on reverse proxy.
-      if (isContainerOnlyHost) return "";
-    } catch {
-      // If URL parsing fails, continue with the raw configured value.
-    }
-
-    return normalized;
-  }
-
-  if (typeof window !== "undefined") {
-    return window.location.origin.replace(/\/+$/, "");
-  }
-
-  return "";
-};
-
-const API_BASE_URL = getApiBaseUrl();
-
-const buildUrl = (path: string) => {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const finalPath = `${API_BASE_URL}${normalizedPath}`;
-
-  if (!API_BASE_URL) return normalizedPath;
-
-  try {
-    return new URL(finalPath, "http://placeholder").href.replace("http://placeholder", "");
-  } catch {
-    return finalPath;
-  }
-};
 
 type ApiVisibility = "public" | "private";
 
@@ -100,11 +52,11 @@ async function request<T>(path: string, init?: RequestInit, visibility: ApiVisib
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
-  const text = await response.text();
-
   if (!response.ok) {
-    throw new Error(text || `Request failed with status ${response.status}`);
+    throw new Error(await readApiErrorMessage(response, `Request failed with status ${response.status}`));
   }
+
+  const text = await response.text();
 
   if (!text || response.status === 204) {
     return undefined as T;
@@ -214,5 +166,5 @@ export async function healthz(): Promise<HealthResponse> {
 }
 
 export async function readyz(): Promise<ReadyResponse> {
-  return request<ReadyResponse>(`/api/radar/v1/readyz`, undefined, "public");
+  return request<ReadyResponse>(`/api/radar/v1/readyz`);
 }
