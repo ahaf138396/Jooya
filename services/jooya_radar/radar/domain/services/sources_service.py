@@ -41,6 +41,9 @@ class SourcesService:
         priority: int = 0,
         crawl_policy: Optional[Dict[str, Any]] = None,
     ) -> Source:
+        seed_url = str(seed_url)
+        sitemap_url = str(sitemap_url) if sitemap_url is not None else None
+
         self._validate_url(seed_url)
         existing = self.repo.get_by_seed_and_kind(seed_url, kind)
         if existing:
@@ -107,6 +110,7 @@ class SourcesService:
         return self.repo.get(source_id)
 
     def _validate_url(self, url: str) -> None:
-        parts = urlsplit(url)
+        parts = urlsplit(str(url))
+
         if not parts.scheme or not parts.netloc:
             raise ValueError("seed_url must include scheme and host")

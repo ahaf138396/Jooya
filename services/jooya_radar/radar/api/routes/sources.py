@@ -19,7 +19,9 @@ router = APIRouter(prefix="/sources", tags=["sources"])
 @router.post("", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def create_source(payload: schemas.SourceCreate, sources_service: SourcesService = Depends(get_sources_service)):
     try:
-        return sources_service.create_source(**payload.model_dump())
+        return sources_service.create_source(
+            **payload.model_dump(mode="json")
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -82,7 +84,15 @@ def get_source(source_id: int, sources_service: SourcesService = Depends(get_sou
 @router.patch("/{source_id}", response_model=schemas.SourceRead, responses=ERROR_RESPONSES)
 def update_source(source_id: int, payload: schemas.SourceUpdate, sources_service: SourcesService = Depends(get_sources_service)):
     try:
-        return sources_service.update_source(source_id, **{k: v for k, v in payload.model_dump().items() if v is not None})
+        return sources_service.update_source(
+            source_id,
+            **{
+                k: v
+                for k, v in payload.model_dump(mode="json").items()
+                if v is not None
+            },
+        )
+
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
