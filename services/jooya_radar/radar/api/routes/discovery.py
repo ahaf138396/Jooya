@@ -72,7 +72,7 @@ def validate_url(
     robots_service: RobotsService = Depends(get_robots_service),
     sources_service: SourcesService = Depends(get_sources_service),
 ):
-    normalized = normalize_url(payload.url)
+    normalized = normalize_url(str(payload.url))
     host = get_host(normalized)
     source_id = None
     for source in sources_service.list_sources():
