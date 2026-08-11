@@ -8,3 +8,8 @@ core/networks/
 core/.env
 core/configs/structure_only1.sql
 *.code-*
+.vscode
+.pytest_cache/
+*/__pychache__/
+*/*.pyc
+.coverage
