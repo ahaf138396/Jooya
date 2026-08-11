@@ -35,6 +35,7 @@ class RobotsResult:
     source: str
     fetched_at: Optional[datetime]
     error: Optional[str] = None
+    crawl_delay: Optional[float] = None
 
     def __bool__(self) -> bool:
         """Preserve the historical bool contract of ``is_allowed`` callers."""
@@ -49,6 +50,7 @@ class _RobotsCacheEntry:
     source: str
     reason: str
     error: Optional[str] = None
+    crawl_delay: Optional[float] = None
 
 
 class LRUCache:
@@ -88,13 +90,14 @@ def _load_robots_fail_mode() -> RobotsFailMode:
 
 
 class RobotsHandler:
-    def __init__(self, client, user_agent: str, cache_ttl: timedelta = timedelta(hours=24)):
+    def __init__(self, client, user_agent: str, cache_ttl: timedelta = timedelta(hours=24), rate_limiter=None):
         self.client = client
         self.user_agent = user_agent
         self.cache_ttl = cache_ttl
         self.error_cache_ttl = timedelta(seconds=int(os.getenv("ROBOTS_ERROR_CACHE_TTL_SECONDS", "300")))
         self.fail_mode = _load_robots_fail_mode()
         self.retry_backoff_seconds = float(os.getenv("ROBOTS_RETRY_BACKOFF_SECONDS", "0.2"))
+        self.rate_limiter = rate_limiter
 
     async def is_allowed(self, url: str) -> RobotsResult:
         now = datetime.now(timezone.utc)
@@ -121,6 +124,7 @@ class RobotsHandler:
                     source=entry.source,
                     fetched_at=entry.fetched_at,
                     error=entry.error,
+                    crawl_delay=entry.crawl_delay,
                 )
 
             allowed = entry.parser.can_fetch(self.user_agent, url)
@@ -130,6 +134,7 @@ class RobotsHandler:
                 source=entry.source,
                 fetched_at=entry.fetched_at,
                 error=None,
+                crawl_delay=entry.crawl_delay,
             )
         except Exception as exc:
             return RobotsResult(
@@ -164,9 +169,15 @@ class RobotsHandler:
                     source="CACHE",
                     reason=cached.reason,
                     error=cached.error,
+                    crawl_delay=cached.crawl_delay,
                 )
 
         entry = await self._fetch_robots_with_policy(robots_url)
+        if entry.crawl_delay is not None and self.rate_limiter is not None:
+            try:
+                await self.rate_limiter.set_robots_crawl_delay(domain, entry.crawl_delay)
+            except Exception:
+                pass
 
         async with _ROBOTS_LOCK:
             _ROBOTS_CACHE.put(domain, entry)
@@ -184,6 +195,16 @@ class RobotsHandler:
             second = await self._fetch_robots_once(robots_url)
             return second
         return first
+
+    def _extract_crawl_delay(self, parser: RobotFileParser) -> Optional[float]:
+        for agent in (self.user_agent, "*"):
+            try:
+                delay = parser.crawl_delay(agent)
+            except Exception:
+                delay = None
+            if delay is not None:
+                return float(delay)
+        return None
 
     async def _fetch_robots_once(self, robots_url: str) -> _RobotsCacheEntry:
         fetched_at = datetime.now(timezone.utc)
@@ -224,6 +245,7 @@ class RobotsHandler:
                 source="NETWORK",
                 reason=RobotsReason.ALLOW_RULE.value,
                 error=None,
+                crawl_delay=self._extract_crawl_delay(parser),
             )
         except Exception as exc:
             ROBOTS_FETCH_ERRORS.inc()

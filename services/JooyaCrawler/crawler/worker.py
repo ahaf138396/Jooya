@@ -36,6 +36,7 @@ from crawler.storage.mongo.mongo_storage_manager import MongoStorageManager
 from crawler.utils.config_loader import load_config
 from crawler.utils.url_utils import get_domain
 from crawler.utils.robots import RobotsFailMode, RobotsHandler, RobotsReason
+from crawler.utils.domain_rate_limiter import DomainRateLimiter
 from crawler.utils.filters import is_valid_link
 
 # Models
@@ -290,6 +291,11 @@ class Worker:
         self.bp_failsafe_sleep = float(config.backpressure_failsafe_sleep_seconds)
         self.latency_window: deque[float] = deque(maxlen=LATENCY_WINDOW_SIZE)
         self.target_concurrency = 1.0
+        self.rate_limiter = DomainRateLimiter(
+            config.redis_url,
+            default_delay_seconds=config.domain_rate_limit_default_delay_seconds,
+            max_concurrency=config.domain_rate_limit_max_concurrency,
+        )
 
         if config.cuda_visible_devices:
             os.environ["CUDA_VISIBLE_DEVICES"] = config.cuda_visible_devices
@@ -425,7 +431,7 @@ class Worker:
         LATENCY_P95.labels(worker=worker_label).set(0.0)
         async with httpx.AsyncClient(timeout=self.request_timeout, follow_redirects=True) as client:
             self.client = client
-            self.robots_handler = RobotsHandler(client, self.user_agent)
+            self.robots_handler = RobotsHandler(client, self.user_agent, rate_limiter=self.rate_limiter)
 
             while True:
                 try:
@@ -672,6 +678,16 @@ class Worker:
             return TASK_KIND_SITEMAP_INDEX
         return TASK_KIND_SITEMAP_URLSET
 
+
+    async def _link_production_paused(self) -> bool:
+        try:
+            return bool(await self.queue.should_pause_link_production())
+        except AttributeError:
+            return False
+        except Exception:
+            logger.exception(f"[{self.name}] Link-production backpressure check failed; allowing enqueue.")
+            return False
+
     async def _process_sitemap_xml(self, task: FrontierTask, fetch_result: FetchResult) -> bool:
         content = fetch_result.content
         if not content:
@@ -699,7 +715,9 @@ class Worker:
             },
         )
 
-        if detected_kind == TASK_KIND_SITEMAP_INDEX:
+        if await self._link_production_paused():
+            logger.info(f"[{self.name}] Paused sitemap link production until queue completion ratio recovers")
+        elif detected_kind == TASK_KIND_SITEMAP_INDEX:
             for link_url in xml_result.discovered_urls[:200]:
                 await self.queue.enqueue_url(
                     link_url,
@@ -933,7 +951,28 @@ class Worker:
                 return
 
             # 2. Network Fetch
-            fetch_result = await self._fetch(url)
+            rate_decision = await self.rate_limiter.acquire(url)
+            if not rate_decision.allowed:
+                retry_state = await self.queue.reschedule(
+                    task.id,
+                    delay_seconds=max(1, int(rate_decision.delay_seconds + 0.999)),
+                    base_delay_seconds=max(1, int(rate_decision.delay_seconds + 0.999)),
+                    max_failures=1000,
+                    error_code="DOMAIN_RATE_LIMIT",
+                    error_category="NETWORK",
+                )
+                logger.info(f"[{self.name}] Rescheduled {url} for centralized domain rate limit ({rate_decision.delay_seconds:.1f}s)")
+                if retry_state is None:
+                    await asyncio.sleep(rate_decision.delay_seconds)
+                return
+
+            fetch_result = None
+            try:
+                fetch_result = await self._fetch(url)
+                await self.rate_limiter.register_response(url, fetch_result.status_code)
+            finally:
+                await self.rate_limiter.release(url, rate_decision.token)
+
             await self._update_domain_policy_after_fetch(domain_policy, fetch_result)
             if fetch_result.error:
                 await self._handle_error(task, fetch_result.error, fetch_result.status_code or 0)
@@ -987,7 +1026,9 @@ class Worker:
                     )
 
                     sitemap_kind = self._detect_sitemap_task_kind_from_content(content)
-                    if sitemap_kind == TASK_KIND_SITEMAP_INDEX:
+                    if await self._link_production_paused():
+                        logger.info(f"[{self.name}] Paused XML link production until queue completion ratio recovers")
+                    elif sitemap_kind == TASK_KIND_SITEMAP_INDEX:
                         for link_url in xml_result.discovered_urls[:200]:
                             await self.queue.enqueue_url(
                                 link_url,
@@ -1280,8 +1321,11 @@ class Worker:
 
             # 6. Enqueue new links
             if task.depth < (self.queue.max_depth or 3):
-                for link_url in valid_links[:100]:  # Limit per page
-                    await self.queue.enqueue_url(link_url, source_id=task.source_id, depth=task.depth + 1, task_kind=TASK_KIND_PAGE)
+                if await self._link_production_paused():
+                    logger.info(f"[{self.name}] Paused HTML link production until queue completion ratio recovers")
+                else:
+                    for link_url in valid_links[:100]:  # Limit per page
+                        await self.queue.enqueue_url(link_url, source_id=task.source_id, depth=task.depth + 1, task_kind=TASK_KIND_PAGE)
 
             await self.queue.mark_done(task.id, 200)
             CRAWLED_PAGES.labels(worker=worker_label).inc()

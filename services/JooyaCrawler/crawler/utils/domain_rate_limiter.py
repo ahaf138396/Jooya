@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import asyncio
+import math
+import os
+import uuid
+from dataclasses import dataclass
+from typing import Optional
+
+from loguru import logger
+
+try:
+    import redis.asyncio as redis
+except ImportError:  # pragma: no cover
+    redis = None
+
+from crawler.utils.url_utils import get_domain
+
+
+@dataclass(frozen=True)
+class RateLimitDecision:
+    allowed: bool
+    delay_seconds: float = 0.0
+    reason: str = "allowed"
+    token: Optional[str] = None
+
+
+class DomainRateLimiter:
+    """Redis-backed per-domain rate limiter and in-flight semaphore.
+
+    State is keyed by normalized domain under ``rate:domain:{domain}`` so all
+    crawler workers share the same atomic scheduling, backoff, robots delay and
+    active-connection counters.
+    """
+
+    _ACQUIRE_SCRIPT = """
+local base = KEYS[1]
+local now_ms = tonumber(ARGV[1])
+local default_delay_ms = tonumber(ARGV[2])
+local max_concurrency = tonumber(ARGV[3])
+local lease_ms = tonumber(ARGV[4])
+local token = ARGV[5]
+
+local policy_key = base .. ':policy'
+local sem_key = base .. ':semaphore'
+local next_key = base .. ':next_allowed_ms'
+local backoff_key = base .. ':backoff_until_ms'
+
+local robots_delay_ms = tonumber(redis.call('HGET', policy_key, 'robots_delay_ms') or '0')
+local effective_delay_ms = math.max(default_delay_ms, robots_delay_ms)
+local backoff_until_ms = tonumber(redis.call('GET', backoff_key) or '0')
+local next_allowed_ms = tonumber(redis.call('GET', next_key) or '0')
+redis.call('ZREMRANGEBYSCORE', sem_key, '-inf', now_ms)
+local active = tonumber(redis.call('ZCARD', sem_key) or '0')
+
+local wait_ms = 0
+if backoff_until_ms > now_ms then wait_ms = math.max(wait_ms, backoff_until_ms - now_ms) end
+if next_allowed_ms > now_ms then wait_ms = math.max(wait_ms, next_allowed_ms - now_ms) end
+if active >= max_concurrency then
+  local oldest = redis.call('ZRANGE', sem_key, 0, 0, 'WITHSCORES')
+  if oldest[2] then wait_ms = math.max(wait_ms, tonumber(oldest[2]) - now_ms) else wait_ms = math.max(wait_ms, lease_ms) end
+end
+
+if wait_ms > 0 then
+  return {0, wait_ms, active, effective_delay_ms}
+end
+
+redis.call('SET', next_key, now_ms + effective_delay_ms, 'PX', math.max(effective_delay_ms * 2, 1000))
+redis.call('ZADD', sem_key, now_ms + lease_ms, token)
+redis.call('PEXPIRE', sem_key, lease_ms * 2)
+return {1, 0, active + 1, effective_delay_ms}
+"""
+
+    def __init__(self, redis_url: str, *, default_delay_seconds: float = 1.0, max_concurrency: int = 3, lease_seconds: float = 60.0):
+        self.redis_url = redis_url
+        self.default_delay_ms = max(1, int(default_delay_seconds * 1000))
+        self.max_concurrency = max(1, int(max_concurrency))
+        self.lease_ms = max(1000, int(lease_seconds * 1000))
+        self._client = None
+        self._acquire_sha: Optional[str] = None
+        self._unavailable = False
+
+    async def connect(self) -> None:
+        if redis is None:
+            self._unavailable = True
+            logger.warning("redis package is unavailable; centralized crawler rate limiting is bypassed in this process")
+            return
+        if self._client is None:
+            self._client = redis.from_url(self.redis_url, encoding="utf-8", decode_responses=True)
+            self._acquire_sha = await self._client.script_load(self._ACQUIRE_SCRIPT)
+
+    async def close(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+            self._acquire_sha = None
+
+    def domain_key(self, domain: str) -> str:
+        return f"rate:domain:{domain}"
+
+    async def acquire(self, url: str) -> RateLimitDecision:
+        await self.connect()
+        if self._unavailable:
+            return RateLimitDecision(True, token="")
+        domain = get_domain(url)
+        if not domain:
+            return RateLimitDecision(True, token="")
+        token = str(uuid.uuid4())
+        now_ms = int(asyncio.get_running_loop().time() * 1000)
+        result = await self._client.evalsha(
+            self._acquire_sha,
+            1,
+            self.domain_key(domain),
+            now_ms,
+            self.default_delay_ms,
+            self.max_concurrency,
+            self.lease_ms,
+            token,
+        )
+        allowed = bool(int(result[0]))
+        if allowed:
+            return RateLimitDecision(True, token=token)
+        return RateLimitDecision(False, delay_seconds=max(1.0, float(result[1]) / 1000.0), reason="domain_rate_limited")
+
+    async def release(self, url: str, token: Optional[str]) -> None:
+        if not token or self._client is None:
+            return
+        domain = get_domain(url)
+        if domain:
+            await self._client.zrem(f"{self.domain_key(domain)}:semaphore", token)
+
+    async def set_robots_crawl_delay(self, domain: str, delay_seconds: Optional[float]) -> None:
+        if delay_seconds is None or delay_seconds < 0:
+            return
+        await self.connect()
+        if self._unavailable:
+            return
+        await self._client.hset(f"{self.domain_key(domain)}:policy", mapping={"robots_delay_ms": int(delay_seconds * 1000)})
+
+    async def register_response(self, url: str, status_code: Optional[int]) -> None:
+        if status_code not in {429, 503}:
+            return
+        await self.connect()
+        if self._unavailable:
+            return
+        domain = get_domain(url)
+        if not domain:
+            return
+        base = self.domain_key(domain)
+        failures = await self._client.incr(f"{base}:backoff_failures")
+        delay = min(float(os.getenv("DOMAIN_BACKOFF_MAX_SECONDS", "900")), float(os.getenv("DOMAIN_BACKOFF_BASE_SECONDS", "30")) * (2 ** min(failures - 1, 8)))
+        until_ms = int(asyncio.get_running_loop().time() * 1000 + delay * 1000)
+        await self._client.set(f"{base}:backoff_until_ms", until_ms, ex=math.ceil(delay))
+        logger.warning("Applied adaptive backoff for domain={} status={} delay={}s", domain, status_code, delay)
