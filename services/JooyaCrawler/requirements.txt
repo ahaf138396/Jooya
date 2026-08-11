@@ -15,7 +15,6 @@ PyYAML
 uvloop
 motor
 aiohttp
-psycopg2
 trio
 aiohttp
 anyio
