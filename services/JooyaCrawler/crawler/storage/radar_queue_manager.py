@@ -130,6 +130,15 @@ class RadarQueueManager:
             self.max_pages = None
 
         self.crawled_count = 0
+        self.queue_production_completion_ratio = self._resolve_ratio_env(
+            "QUEUE_PRODUCTION_COMPLETION_RATIO",
+            0.5,
+        )
+        self.queue_production_min_backlog = self._resolve_pool_size(
+            explicit_value=None,
+            env_name="QUEUE_PRODUCTION_MIN_BACKLOG",
+            default=100,
+        )
 
         self.pool_min_size = self._resolve_pool_size(
             explicit_value=pool_min_size,
@@ -180,6 +189,18 @@ class RadarQueueManager:
             return default
 
         return value
+
+    @staticmethod
+    def _resolve_ratio_env(env_name: str, default: float) -> float:
+        raw_value = os.getenv(env_name)
+        if raw_value is None:
+            return default
+        try:
+            value = float(raw_value)
+        except ValueError:
+            logger.warning("Invalid {} value {}; falling back to {}.", env_name, raw_value, default)
+            return default
+        return max(0.0, min(1.0, value))
 
     # -------------------------------------------------------
     async def connect(self, *, run_schema_preflight: bool = True) -> None:
@@ -497,6 +518,36 @@ class RadarQueueManager:
                 task_id,
             )
 
+
+    async def should_pause_link_production(self) -> bool:
+        """Return true when discovered-link production should pause.
+
+        The threshold is controlled by QUEUE_PRODUCTION_COMPLETION_RATIO. With
+        the default 0.5, workers stop adding extracted links while less than half
+        of the existing frontier has completed.
+        """
+        if not self.pool or self.queue_production_completion_ratio <= 0:
+            return False
+
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status = $1) AS done
+                FROM urls_frontier
+                WHERE status IN ($1, $2, $3)
+                """,
+                STATUS_DONE,
+                STATUS_SCHEDULED,
+                STATUS_IN_PROGRESS,
+            )
+
+        total = int(row["total"] or 0) if row else 0
+        if total < self.queue_production_min_backlog:
+            return False
+        done = int(row["done"] or 0) if row else 0
+        return (done / total) < self.queue_production_completion_ratio
 
     # -------------------------------------------------------
     async def enqueue_url(

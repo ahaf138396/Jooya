@@ -45,6 +45,9 @@ class Config(BaseSettings):
     backpressure_soft_sleep_seconds: float = 0.5
     backpressure_hard_sleep_seconds: float = 2.0
     backpressure_failsafe_sleep_seconds: float = 5.0
+    domain_rate_limit_default_delay_seconds: float = 1.0
+    domain_rate_limit_max_concurrency: int = 3
+    queue_production_completion_ratio: float = 0.5
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -285,12 +288,28 @@ def load_config() -> Config:
     backpressure_hard_sleep_seconds = float(os.getenv("BACKPRESSURE_HARD_SLEEP_SECONDS", backpressure_hard_sleep_seconds))
     backpressure_failsafe_sleep_seconds = float(os.getenv("BACKPRESSURE_FAILSAFE_SLEEP_SECONDS", backpressure_failsafe_sleep_seconds))
 
+    domain_rate_limit_default_delay_seconds = float(os.getenv(
+        "DOMAIN_RATE_LIMIT_DEFAULT_DELAY_SECONDS",
+        crawler_settings.get("domain_rate_limit_default_delay_seconds", 1.0),
+    ))
+    domain_rate_limit_max_concurrency = int(os.getenv(
+        "DOMAIN_RATE_LIMIT_MAX_CONCURRENCY",
+        crawler_settings.get("domain_rate_limit_max_concurrency", 3),
+    ))
+    queue_production_completion_ratio = float(os.getenv(
+        "QUEUE_PRODUCTION_COMPLETION_RATIO",
+        crawler_settings.get("queue_production_completion_ratio", 0.5),
+    ))
+
     lag_soft_limit = max(1, lag_soft_limit)
     lag_hard_limit = max(lag_soft_limit + 1, lag_hard_limit)
     lag_failsafe_limit = max(lag_hard_limit + 1, lag_failsafe_limit)
     backpressure_soft_sleep_seconds = max(0.0, backpressure_soft_sleep_seconds)
     backpressure_hard_sleep_seconds = max(backpressure_soft_sleep_seconds, backpressure_hard_sleep_seconds)
     backpressure_failsafe_sleep_seconds = max(backpressure_hard_sleep_seconds, backpressure_failsafe_sleep_seconds)
+    domain_rate_limit_default_delay_seconds = max(0.1, domain_rate_limit_default_delay_seconds)
+    domain_rate_limit_max_concurrency = max(1, domain_rate_limit_max_concurrency)
+    queue_production_completion_ratio = max(0.0, min(1.0, queue_production_completion_ratio))
     near_dup_threshold_env = os.getenv("NEAR_DUP_THRESHOLD")
     if near_dup_threshold_env is not None:
         try:
@@ -331,6 +350,9 @@ def load_config() -> Config:
         backpressure_soft_sleep_seconds=backpressure_soft_sleep_seconds,
         backpressure_hard_sleep_seconds=backpressure_hard_sleep_seconds,
         backpressure_failsafe_sleep_seconds=backpressure_failsafe_sleep_seconds,
+        domain_rate_limit_default_delay_seconds=domain_rate_limit_default_delay_seconds,
+        domain_rate_limit_max_concurrency=domain_rate_limit_max_concurrency,
+        queue_production_completion_ratio=queue_production_completion_ratio,
         **{k: v for k, v in file_data.items() if k != "crawler"},
     )
 

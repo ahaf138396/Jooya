@@ -20,3 +20,4 @@ aiohttp
 anyio
 python-dotenv
 opensearch-py
+redis
