@@ -13,8 +13,9 @@ class FakeRedis:
         self.xadd_calls = []
         self.xack_calls = []
         self.xreadgroup_response = []
-        self.xpending_range_response = []
-        self.xclaim_response = []
+        self.xautoclaim_response = (b"0-0", [], [])
+        self.xreadgroup_exception = None
+        self.xautoclaim_exception = None
 
     async def xgroup_create(self, *, name, groupname, id, mkstream):
         _ = (id, mkstream)
@@ -23,25 +24,25 @@ class FakeRedis:
             raise ResponseError("BUSYGROUP Consumer Group name already exists")
         self.groups.add(group)
 
-    async def xadd(self, *, name, fields):
-        self.xadd_calls.append((name, fields))
+    async def xadd(self, *, name, fields, maxlen=None, approximate=False):
+        self.xadd_calls.append((name, fields, maxlen, approximate))
         return b"1700000000000-0"
 
     async def xreadgroup(self, *, groupname, consumername, streams, count, block):
         self.xreadgroup_call = (groupname, consumername, streams, count, block)
+        if self.xreadgroup_exception is not None:
+            raise self.xreadgroup_exception
         return self.xreadgroup_response
 
     async def xack(self, stream_key, group_name, message_id):
         self.xack_calls.append((stream_key, group_name, message_id))
         return 1
 
-    async def xpending_range(self, *, name, groupname, min, max, count):
-        self.xpending_range_call = (name, groupname, min, max, count)
-        return self.xpending_range_response
-
-    async def xclaim(self, *, name, groupname, consumername, min_idle_time, message_ids):
-        self.xclaim_call = (name, groupname, consumername, min_idle_time, message_ids)
-        return self.xclaim_response
+    async def xautoclaim(self, *, name, groupname, consumername, min_idle_time, start_id, count):
+        self.xautoclaim_call = (name, groupname, consumername, min_idle_time, start_id, count)
+        if self.xautoclaim_exception is not None:
+            raise self.xautoclaim_exception
+        return self.xautoclaim_response
 
 
 def make_task(**overrides):
@@ -70,11 +71,11 @@ async def test_enqueue_serializes_payload_and_returns_string_message_id():
     message_id = await adapter.enqueue("stream:crawler", task)
 
     assert message_id == "1700000000000-0"
-    assert redis.xadd_calls == [("stream:crawler", task.to_redis_dict())]
+    assert redis.xadd_calls == [("stream:crawler", task.to_redis_dict(), 100_000, True)]
 
 
 @pytest.mark.anyio
-async def test_dequeue_ensures_group_and_parses_messages():
+async def test_dequeue_parses_messages_without_eager_group_creation():
     redis = FakeRedis()
     task = make_task(priority=99)
     redis.xreadgroup_response = [
@@ -85,7 +86,7 @@ async def test_dequeue_ensures_group_and_parses_messages():
     messages = await adapter.dequeue("stream:crawler", "crawler-workers", "worker-1", count=5, block_ms=100)
 
     assert messages == [("1700000000001-0", task)]
-    assert ("stream:crawler", "crawler-workers") in redis.groups
+    assert ("stream:crawler", "crawler-workers") not in redis.groups
     assert redis.xreadgroup_call == (
         "crawler-workers",
         "worker-1",
@@ -107,14 +108,14 @@ async def test_ack_delegates_to_xack():
 
 
 @pytest.mark.anyio
-async def test_claim_pending_tasks_filters_idle_messages_and_increments_retry_count():
+async def test_claim_pending_tasks_uses_xautoclaim_and_increments_retry_count():
     redis = FakeRedis()
     task = make_task(retry_count=2)
-    redis.xpending_range_response = [
-        {"message_id": b"1700000000001-0", "idle": 61_000},
-        {"message_id": b"1700000000002-0", "idle": 500},
-    ]
-    redis.xclaim_response = [(b"1700000000001-0", task.to_redis_dict())]
+    redis.xautoclaim_response = (
+        b"0-0",
+        [(b"1700000000001-0", task.to_redis_dict())],
+        [],
+    )
     adapter = RedisStreamsQueueAdapter(redis)
 
     claimed = await adapter.claim_pending_tasks("stream:crawler", "crawler-workers", "worker-2")
@@ -122,7 +123,14 @@ async def test_claim_pending_tasks_filters_idle_messages_and_increments_retry_co
     assert len(claimed) == 1
     assert claimed[0][0] == "1700000000001-0"
     assert claimed[0][1].retry_count == 3
-    assert redis.xclaim_call[-1] == [b"1700000000001-0"]
+    assert redis.xautoclaim_call == (
+        "stream:crawler",
+        "crawler-workers",
+        "worker-2",
+        60_000,
+        "0-0",
+        10,
+    )
 
 
 @pytest.mark.anyio
@@ -145,3 +153,48 @@ async def test_move_to_dlq_adds_failure_metadata_and_acks_original_message():
     assert task.metadata["error_reason"] == "max retries exceeded"
     assert task.metadata["original_message_id"] == "1700000000001-0"
     assert redis.xack_calls == [("stream:crawler", "crawler-workers", "1700000000001-0")]
+
+
+@pytest.mark.anyio
+async def test_dequeue_creates_group_lazily_on_nogroup():
+    redis = FakeRedis()
+    redis.xreadgroup_exception = ResponseError("NOGROUP No such key or consumer group")
+    adapter = RedisStreamsQueueAdapter(redis)
+
+    messages = await adapter.dequeue("stream:crawler", "crawler-workers", "worker-1")
+
+    assert messages == []
+    assert ("stream:crawler", "crawler-workers") in redis.groups
+
+
+@pytest.mark.anyio
+async def test_claim_pending_tasks_creates_group_lazily_on_nogroup():
+    redis = FakeRedis()
+    redis.xautoclaim_exception = ResponseError("NOGROUP No such key or consumer group")
+    adapter = RedisStreamsQueueAdapter(redis)
+
+    claimed = await adapter.claim_pending_tasks("stream:crawler", "crawler-workers", "worker-2")
+
+    assert claimed == []
+    assert ("stream:crawler", "crawler-workers") in redis.groups
+
+
+@pytest.mark.anyio
+async def test_parse_messages_skips_poison_payloads(caplog):
+    redis = FakeRedis()
+    valid_task = make_task()
+    redis.xreadgroup_response = [
+        (
+            b"stream:crawler",
+            [
+                (b"1700000000001-0", {b"payload": b"not-json"}),
+                (b"1700000000002-0", valid_task.to_redis_dict()),
+            ],
+        )
+    ]
+    adapter = RedisStreamsQueueAdapter(redis)
+
+    messages = await adapter.dequeue("stream:crawler", "crawler-workers", "worker-1")
+
+    assert messages == [("1700000000002-0", valid_task)]
+    assert "Failed to parse payload" in caplog.text
