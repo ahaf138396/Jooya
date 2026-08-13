@@ -1145,14 +1145,18 @@ class Worker:
                 source_id=task.source_id,
                 current_url=url,
             )
-            near_duplicate = await self._find_near_duplicate(
-                fingerprint=near_dup_fp_value,
-                domain=domain,
-                source_id=task.source_id,
-                current_url=url,
-            )
-            near_duplicate_of = near_duplicate[0] if near_duplicate else None
-            near_dup_score = near_duplicate[1] if near_duplicate else None
+            if exact_duplicate_of:
+                near_duplicate_of = None
+                near_dup_score = None
+            else:
+                near_duplicate = await self._find_near_duplicate(
+                    fingerprint=near_dup_fp_value,
+                    domain=domain,
+                    source_id=task.source_id,
+                    current_url=url,
+                )
+                near_duplicate_of = near_duplicate[0] if near_duplicate else None
+                near_dup_score = near_duplicate[1] if near_duplicate else None
 
             quality_metrics["hash_text"] = canonical_hash
             quality_metrics["hash_html"] = html_hash
@@ -1236,6 +1240,9 @@ class Worker:
                 )
 
                 # Metadata core (small hot-path row) and analytics (wide/high-churn row).
+                is_exact_dup = bool(exact_duplicate_of)
+                is_near_dup = bool(near_duplicate_of) and not is_exact_dup
+
                 metadata, _ = await PageMetadata.update_or_create(
                     page=page,
                     defaults={
@@ -1247,9 +1254,9 @@ class Worker:
                         "page_domain": domain,
                         "source_id": task.source_id,
                         "skip_indexing": decision.get("skip_indexing"),
-                        "is_exact_duplicate": bool(exact_duplicate_of),
-                        "is_near_duplicate": bool(near_duplicate_of),
-                        "duplicate_of_page_id": exact_duplicate_of or near_duplicate_of,
+                        "is_exact_duplicate": is_exact_dup,
+                        "is_near_duplicate": is_near_dup,
+                        "duplicate_of_page_id": exact_duplicate_of if is_exact_dup else near_duplicate_of,
                         "is_feed": decision.get("page_kind") == PageKind.FEED,
                         "is_feed_or_category": decision.get("is_feed_or_category", False),
                         "is_feed_hint_by_url": feed_hint_by_url,
