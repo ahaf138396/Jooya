@@ -3,6 +3,11 @@ import re
 
 from loguru import logger
 
+try:
+    import tldextract
+except ImportError:  # pragma: no cover
+    tldextract = None
+
 from crawler.parsing.domain_profiles import canonicalization_profile_for_domain
 
 
@@ -21,6 +26,7 @@ TRACKING_QUERY_KEY_PREFIXES = (
 )
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+_MULTI_PART_PUBLIC_SUFFIXES = {"co.ir", "com.au", "net.au", "org.au", "co.uk", "org.uk", "ac.ir", "gov.ir"}
 
 
 def _normalize_domain(domain: str) -> str:
@@ -135,8 +141,37 @@ def is_same_domain(url1: str, url2: str) -> bool:
     return _normalize_netloc(p1) == _normalize_netloc(p2)
 
 
-def get_domain(url: str) -> str:
+def get_registered_domain(url: str) -> str:
+    """Return the registrable domain so subdomains share one crawl budget.
+
+    Uses tldextract for public-suffix aware grouping (for example,
+    news.example.co.ir and cdn.example.co.ir both resolve to example.co.ir).
+    Falls back to normalized host when tldextract is unavailable.
+    """
     try:
-        return _normalize_netloc(urlparse(url))
+        parsed = urlparse(url)
+        host = _normalize_domain(parsed.hostname or "")
+        if host.startswith("www."):
+            host = host[4:]
+        if not host:
+            return ""
+
+        if tldextract is not None:
+            extracted = tldextract.extract(host)
+            if extracted.domain and extracted.suffix:
+                return f"{extracted.domain}.{extracted.suffix}"
+            return host
+
+        labels = host.split(".")
+        if len(labels) <= 2:
+            return host
+        suffix = ".".join(labels[-2:])
+        if len(labels) >= 3 and suffix in _MULTI_PART_PUBLIC_SUFFIXES:
+            return ".".join(labels[-3:])
+        return ".".join(labels[-2:])
     except Exception:
         return ""
+
+
+def get_domain(url: str) -> str:
+    return get_registered_domain(url)
