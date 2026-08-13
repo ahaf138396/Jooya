@@ -95,6 +95,19 @@ ROBOTS_SKIPPED = Counter(
     ["worker"]
 )
 
+CRAWLER_RATE_LIMIT_HITS = Counter(
+    "crawler_rate_limit_hits_total",
+    "Crawler requests delayed or paused by per-domain rate controls",
+    ["worker", "reason"],
+)
+
+CRAWLER_DOMAIN_DELAY_SECONDS = Histogram(
+    "crawler_domain_delay_seconds",
+    "Delay seconds applied before requeueing a domain-limited crawler task",
+    ["worker", "reason"],
+    buckets=(1, 5, 10, 30, 60, 300, 600, 1800, 3600),
+)
+
 
 ROBOTS_FAIL_OPEN = Counter(
     "jooya_robots_fail_open_total",

@@ -28,6 +28,13 @@ class RateLimitDecision:
     token: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class DomainHealthDecision:
+    paused: bool
+    delay_seconds: float = 0.0
+    reason: str = "healthy"
+
+
 class DomainRateLimiter:
     """Redis-backed per-domain rate limiter and in-flight semaphore.
 
@@ -48,15 +55,19 @@ local policy_key = base .. ':policy'
 local sem_key = base .. ':semaphore'
 local next_key = base .. ':next_allowed_ms'
 local backoff_key = base .. ':backoff_until_ms'
+local paused_key = base .. ':paused_until_ms'
 
 local robots_delay_ms = tonumber(redis.call('HGET', policy_key, 'robots_delay_ms') or '0')
-local effective_delay_ms = math.max(default_delay_ms, robots_delay_ms)
+local latency_delay_ms = tonumber(redis.call('HGET', policy_key, 'latency_delay_ms') or '0')
+local effective_delay_ms = math.max(default_delay_ms, robots_delay_ms, latency_delay_ms)
 local backoff_until_ms = tonumber(redis.call('GET', backoff_key) or '0')
+local paused_until_ms = tonumber(redis.call('GET', paused_key) or '0')
 local next_allowed_ms = tonumber(redis.call('GET', next_key) or '0')
 redis.call('ZREMRANGEBYSCORE', sem_key, '-inf', now_ms)
 local active = tonumber(redis.call('ZCARD', sem_key) or '0')
 
 local wait_ms = 0
+if paused_until_ms > now_ms then return {0, paused_until_ms - now_ms, active, effective_delay_ms, 1} end
 if backoff_until_ms > now_ms then wait_ms = math.max(wait_ms, backoff_until_ms - now_ms) end
 if next_allowed_ms > now_ms then wait_ms = math.max(wait_ms, next_allowed_ms - now_ms) end
 if active >= max_concurrency then
@@ -65,13 +76,13 @@ if active >= max_concurrency then
 end
 
 if wait_ms > 0 then
-  return {0, wait_ms, active, effective_delay_ms}
+  return {0, wait_ms, active, effective_delay_ms, 0}
 end
 
 redis.call('SET', next_key, now_ms + effective_delay_ms, 'PX', math.max(effective_delay_ms * 2, 1000))
 redis.call('ZADD', sem_key, now_ms + lease_ms, token)
 redis.call('PEXPIRE', sem_key, lease_ms * 2)
-return {1, 0, active + 1, effective_delay_ms}
+return {1, 0, active + 1, effective_delay_ms, 0}
 """
 
     def __init__(
@@ -86,6 +97,15 @@ return {1, 0, active + 1, effective_delay_ms}
         self.default_delay_ms = max(1, int(default_delay_seconds * 1000))
         self.max_concurrency = max(1, int(max_concurrency))
         self.lease_ms = max(1000, int(lease_seconds * 1000))
+        self.key_ttl_seconds = max(60, int(os.getenv("DOMAIN_RATE_LIMIT_KEY_TTL_SECONDS", "86400")))
+        self.circuit_window_seconds = max(60, int(os.getenv("DOMAIN_CIRCUIT_WINDOW_SECONDS", "600")))
+        self.circuit_min_requests = max(1, int(os.getenv("DOMAIN_CIRCUIT_MIN_REQUESTS", "10")))
+        self.circuit_error_ratio = max(0.0, min(1.0, float(os.getenv("DOMAIN_CIRCUIT_ERROR_RATIO", "0.8"))))
+        self.circuit_pause_seconds = max(1, int(os.getenv("DOMAIN_CIRCUIT_PAUSE_SECONDS", "3600")))
+        self.success_reset_threshold = max(1, int(os.getenv("DOMAIN_BACKOFF_SUCCESS_RESET_THRESHOLD", "3")))
+        self.latency_throttle_threshold_ms = max(1, int(float(os.getenv("DOMAIN_LATENCY_THROTTLE_THRESHOLD_SECONDS", "2.0")) * 1000))
+        self.latency_recovery_threshold_ms = max(1, int(float(os.getenv("DOMAIN_LATENCY_RECOVERY_THRESHOLD_SECONDS", "1.2")) * 1000))
+        self.latency_delay_multiplier = max(1.0, float(os.getenv("DOMAIN_LATENCY_DELAY_MULTIPLIER", "2.0")))
         self._client = None
         self._acquire_sha: Optional[str] = None
         self._unavailable = False
@@ -151,6 +171,7 @@ return {1, 0, active + 1, effective_delay_ms}
             )
 
         allowed = bool(int(result[0]))
+        await self._expire_domain_keys(self.domain_key(domain))
         if allowed:
             return RateLimitDecision(allowed=True, token=token, reason="allowed")
 
@@ -165,7 +186,9 @@ return {1, 0, active + 1, effective_delay_ms}
             return
         domain = get_domain(url)
         if domain:
-            await self._client.zrem(f"{self.domain_key(domain)}:semaphore", token)
+            base = self.domain_key(domain)
+            await self._client.zrem(f"{base}:semaphore", token)
+            await self._expire_domain_keys(base)
 
     async def set_robots_crawl_delay(self, domain: str, delay_seconds: Optional[float]) -> None:
         if delay_seconds is None or delay_seconds < 0:

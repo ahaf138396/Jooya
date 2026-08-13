@@ -17,4 +17,9 @@ def test_is_same_domain_and_get_domain():
     assert is_same_domain("https://example.com/page", "https://example.com/other")
     assert not is_same_domain("https://example.com", "https://another.com")
     assert get_domain("not-a-url") == ""
-    assert get_domain("https://Sub.Example.com") == "sub.example.com"
+    assert get_domain("https://Sub.Example.com") == "example.com"
+
+
+def test_get_domain_uses_public_suffix_for_mult_part_tlds():
+    assert get_domain("https://news.example.co.ir/story") == "example.co.ir"
+    assert get_domain("https://cdn.example.com.au/asset") == "example.com.au"
