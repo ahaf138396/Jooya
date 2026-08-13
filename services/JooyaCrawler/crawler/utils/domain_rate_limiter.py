@@ -12,7 +12,7 @@ from loguru import logger
 
 try:
     import redis.asyncio as redis
-    from redis.exceptions import NoScriptError
+    from redis.exceptions import NoScriptError, RedisError
 except ImportError:  # pragma: no cover
     redis = None
     NoScriptError = Exception
@@ -120,8 +120,18 @@ return {1, 0, active + 1, effective_delay_ms, 0}
         if self._client is None:
             async with self._connect_lock:
                 if self._client is None:
-                    self._client = redis.from_url(self.redis_url, encoding="utf-8", decode_responses=True)
-                    self._acquire_sha = await self._client.script_load(self._ACQUIRE_SCRIPT)
+                    client = redis.from_url(self.redis_url, encoding="utf-8", decode_responses=True)
+                    try:
+                        self._acquire_sha = await client.script_load(self._ACQUIRE_SCRIPT)
+                    except (OSError, RedisError, RuntimeError) as exc:
+                        self._unavailable = True
+                        logger.warning(
+                            "Redis-backed crawler rate limiter is unavailable; "
+                            "centralized rate limiting is bypassed in this process: {}",
+                            exc,
+                        )
+                        return
+                    self._client = client
 
     async def close(self) -> None:
         if self._client is not None:
@@ -196,30 +206,58 @@ return {1, 0, active + 1, effective_delay_ms, 0}
         await self.connect()
         if self._unavailable or self._client is None:
             return
+        base = self.domain_key(domain)
         await self._client.hset(
-            f"{self.domain_key(domain)}:policy",
+            f"{base}:policy",
             mapping={"robots_delay_ms": int(delay_seconds * 1000)},
         )
+        await self._expire_domain_keys(base)
 
-    async def register_response(self, url: str, status_code: Optional[int]) -> None:
+    async def register_response(
+        self,
+        url: str,
+        status_code: Optional[int],
+        latency_seconds: float = 0.0,
+    ) -> DomainHealthDecision:
+        """Record domain health after a fetch and return any pause/throttle decision.
+
+        Workers call this after every network fetch.  The method therefore must
+        be safe when Redis is unavailable and must always return a
+        ``DomainHealthDecision`` so the worker can update metrics without
+        crashing.
+        """
         if status_code is None:
-            return
+            return DomainHealthDecision(paused=False, reason="no_status")
         await self.connect()
         if self._unavailable or self._client is None:
-            return
+            return DomainHealthDecision(paused=False, reason="bypassed")
 
         domain = get_domain(url)
         if not domain:
-            return
+            return DomainHealthDecision(paused=False, reason="invalid_domain")
 
         base = self.domain_key(domain)
+        latency_ms = max(0, int(latency_seconds * 1000))
 
         if 200 <= status_code < 400:
             await self._client.delete(f"{base}:backoff_failures")
-            return
+            if latency_ms >= self.latency_throttle_threshold_ms:
+                delay_ms = max(self.default_delay_ms, int(self.default_delay_ms * self.latency_delay_multiplier))
+                await self._client.hset(f"{base}:policy", mapping={"latency_delay_ms": delay_ms})
+                await self._expire_domain_keys(base)
+                return DomainHealthDecision(
+                    paused=True,
+                    delay_seconds=delay_ms / 1000.0,
+                    reason="latency_throttle",
+                )
+            if latency_ms and latency_ms <= self.latency_recovery_threshold_ms:
+                await self._client.hset(f"{base}:policy", mapping={"latency_delay_ms": 0})
+            await self._expire_domain_keys(base)
+            return DomainHealthDecision(paused=False, reason="healthy")
 
         if status_code not in {429, 503}:
-            return
+            await self._expire_domain_keys(base)
+            return DomainHealthDecision(paused=False, reason="non_retryable_status")
 
         failures = await self._client.incr(f"{base}:backoff_failures")
         delay = min(
@@ -229,4 +267,20 @@ return {1, 0, active + 1, effective_delay_ms, 0}
         now_ms = int(time.time() * 1000)
         until_ms = int(now_ms + delay * 1000)
         await self._client.set(f"{base}:backoff_until_ms", until_ms, ex=math.ceil(delay))
+        await self._expire_domain_keys(base)
         logger.warning("Applied adaptive backoff for domain={} status={} delay={}s", domain, status_code, delay)
+        return DomainHealthDecision(paused=True, delay_seconds=delay, reason="adaptive_backoff")
+
+    async def _expire_domain_keys(self, base: str) -> None:
+        if self._client is None:
+            return
+        keys = (
+            f"{base}:policy",
+            f"{base}:semaphore",
+            f"{base}:next_allowed_ms",
+            f"{base}:backoff_failures",
+            f"{base}:backoff_until_ms",
+            f"{base}:paused_until_ms",
+        )
+        for key in keys:
+            await self._client.expire(key, self.key_ttl_seconds)
