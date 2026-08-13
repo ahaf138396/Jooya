@@ -21,3 +21,5 @@ anyio
 python-dotenv
 opensearch-py
 redis
+
+tldextract

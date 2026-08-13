@@ -75,6 +75,8 @@ from crawler.monitoring.metrics_server import (
     BACKPRESSURE_LEVEL,
     LATENCY_P95,
     TARGET_CONCURRENCY,
+    CRAWLER_RATE_LIMIT_HITS,
+    CRAWLER_DOMAIN_DELAY_SECONDS,
 )
 
 # Global Executor (Ideally initialize this in main.py and pass to workers)
@@ -774,6 +776,8 @@ class Worker:
                 error_category="NETWORK",
             )
             if rescheduled:
+                CRAWLER_RATE_LIMIT_HITS.labels(worker=str(self.worker_id), reason="domain_policy_delay").inc()
+                CRAWLER_DOMAIN_DELAY_SECONDS.labels(worker=str(self.worker_id), reason="domain_policy_delay").observe(delay_seconds)
                 logger.info(f"[{self.name}] Rescheduled {task.url} for domain delay ({delay_seconds}s)")
                 return True
 
@@ -953,10 +957,13 @@ class Worker:
             # 2. Network Fetch
             rate_decision = await self.rate_limiter.acquire(url)
             if not rate_decision.allowed:
+                delay_seconds = max(1, int(rate_decision.delay_seconds + 0.999))
+                CRAWLER_RATE_LIMIT_HITS.labels(worker=worker_label, reason=rate_decision.reason).inc()
+                CRAWLER_DOMAIN_DELAY_SECONDS.labels(worker=worker_label, reason=rate_decision.reason).observe(delay_seconds)
                 retry_state = await self.queue.reschedule(
                     task.id,
-                    delay_seconds=max(1, int(rate_decision.delay_seconds + 0.999)),
-                    base_delay_seconds=max(1, int(rate_decision.delay_seconds + 0.999)),
+                    delay_seconds=delay_seconds,
+                    base_delay_seconds=delay_seconds,
                     max_failures=1000,
                     error_code="DOMAIN_RATE_LIMIT",
                     error_category="NETWORK",
@@ -969,7 +976,10 @@ class Worker:
             fetch_result = None
             try:
                 fetch_result = await self._fetch(url)
-                await self.rate_limiter.register_response(url, fetch_result.status_code)
+                health_decision = await self.rate_limiter.register_response(url, fetch_result.status_code, fetch_result.latency_seconds)
+                if health_decision.paused:
+                    CRAWLER_RATE_LIMIT_HITS.labels(worker=worker_label, reason=health_decision.reason).inc()
+                    CRAWLER_DOMAIN_DELAY_SECONDS.labels(worker=worker_label, reason=health_decision.reason).observe(health_decision.delay_seconds)
             finally:
                 await self.rate_limiter.release(url, rate_decision.token)
 
