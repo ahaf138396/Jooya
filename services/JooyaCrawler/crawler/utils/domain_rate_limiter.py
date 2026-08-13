@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import math
 import os
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -11,8 +12,10 @@ from loguru import logger
 
 try:
     import redis.asyncio as redis
+    from redis.exceptions import NoScriptError
 except ImportError:  # pragma: no cover
     redis = None
+    NoScriptError = Exception
 
 from crawler.utils.url_utils import get_domain
 
@@ -82,7 +85,14 @@ redis.call('PEXPIRE', sem_key, lease_ms * 2)
 return {1, 0, active + 1, effective_delay_ms, 0}
 """
 
-    def __init__(self, redis_url: str, *, default_delay_seconds: float = 1.0, max_concurrency: int = 3, lease_seconds: float = 60.0):
+    def __init__(
+        self,
+        redis_url: str,
+        *,
+        default_delay_seconds: float = 1.0,
+        max_concurrency: int = 3,
+        lease_seconds: float = 60.0,
+    ):
         self.redis_url = redis_url
         self.default_delay_ms = max(1, int(default_delay_seconds * 1000))
         self.max_concurrency = max(1, int(max_concurrency))
@@ -99,15 +109,19 @@ return {1, 0, active + 1, effective_delay_ms, 0}
         self._client = None
         self._acquire_sha: Optional[str] = None
         self._unavailable = False
+        self._connect_lock = asyncio.Lock()
 
     async def connect(self) -> None:
         if redis is None:
             self._unavailable = True
             logger.warning("redis package is unavailable; centralized crawler rate limiting is bypassed in this process")
             return
+
         if self._client is None:
-            self._client = redis.from_url(self.redis_url, encoding="utf-8", decode_responses=True)
-            self._acquire_sha = await self._client.script_load(self._ACQUIRE_SCRIPT)
+            async with self._connect_lock:
+                if self._client is None:
+                    self._client = redis.from_url(self.redis_url, encoding="utf-8", decode_responses=True)
+                    self._acquire_sha = await self._client.script_load(self._ACQUIRE_SCRIPT)
 
     async def close(self) -> None:
         if self._client is not None:
@@ -116,33 +130,56 @@ return {1, 0, active + 1, effective_delay_ms, 0}
             self._acquire_sha = None
 
     def domain_key(self, domain: str) -> str:
-        return f"rate:domain:{domain}"
+        # استفاده از Hash Tag {domain} برای تضمین قرارگیری کلیدها در یک 슬اٹ (Redis Cluster)
+        return f"rate:domain:{{{domain}}}"
 
     async def acquire(self, url: str) -> RateLimitDecision:
         await self.connect()
-        if self._unavailable:
-            return RateLimitDecision(True, token="")
+        if self._unavailable or self._client is None:
+            return RateLimitDecision(allowed=True, reason="bypassed")
+
         domain = get_domain(url)
         if not domain:
-            return RateLimitDecision(True, token="")
+            return RateLimitDecision(allowed=True, reason="invalid_domain")
+
         token = str(uuid.uuid4())
-        now_ms = int(asyncio.get_running_loop().time() * 1000)
-        result = await self._client.evalsha(
-            self._acquire_sha,
-            1,
-            self.domain_key(domain),
-            now_ms,
-            self.default_delay_ms,
-            self.max_concurrency,
-            self.lease_ms,
-            token,
-        )
+        now_ms = int(time.time() * 1000)  # اصلاح: زمان Unix Epoch به‌جای asyncio relative time
+        key = self.domain_key(domain)
+
+        try:
+            result = await self._client.evalsha(
+                self._acquire_sha, # type: ignore
+                1,
+                key,
+                now_ms,
+                self.default_delay_ms,
+                self.max_concurrency,
+                self.lease_ms,
+                token,
+            )
+        except NoScriptError:
+            self._acquire_sha = await self._client.script_load(self._ACQUIRE_SCRIPT)
+            result = await self._client.evalsha(
+                self._acquire_sha,
+                1,
+                key,
+                now_ms,
+                self.default_delay_ms,
+                self.max_concurrency,
+                self.lease_ms,
+                token,
+            )
+
         allowed = bool(int(result[0]))
         await self._expire_domain_keys(self.domain_key(domain))
         if allowed:
-            return RateLimitDecision(True, token=token)
-        reason = "domain_paused" if len(result) > 4 and int(result[4]) == 1 else "domain_rate_limited"
-        return RateLimitDecision(False, delay_seconds=max(1.0, float(result[1]) / 1000.0), reason=reason)
+            return RateLimitDecision(allowed=True, token=token, reason="allowed")
+
+        return RateLimitDecision(
+            allowed=False,
+            delay_seconds=max(1.0, float(result[1]) / 1000.0),
+            reason="domain_rate_limited",
+        )
 
     async def release(self, url: str, token: Optional[str]) -> None:
         if not token or self._client is None:
@@ -157,77 +194,39 @@ return {1, 0, active + 1, effective_delay_ms, 0}
         if delay_seconds is None or delay_seconds < 0:
             return
         await self.connect()
-        if self._unavailable:
+        if self._unavailable or self._client is None:
             return
-        base = self.domain_key(domain)
-        await self._client.hset(f"{base}:policy", mapping={"robots_delay_ms": int(delay_seconds * 1000)})
-        await self._expire_domain_keys(base)
+        await self._client.hset(
+            f"{self.domain_key(domain)}:policy",
+            mapping={"robots_delay_ms": int(delay_seconds * 1000)},
+        )
 
-    async def register_response(self, url: str, status_code: Optional[int], latency_seconds: Optional[float] = None) -> DomainHealthDecision:
+    async def register_response(self, url: str, status_code: Optional[int]) -> None:
+        if status_code is None:
+            return
         await self.connect()
-        if self._unavailable:
-            return DomainHealthDecision(False)
+        if self._unavailable or self._client is None:
+            return
+
         domain = get_domain(url)
         if not domain:
-            return DomainHealthDecision(False)
-        base = self.domain_key(domain)
-        now_ms = int(asyncio.get_running_loop().time() * 1000)
-        is_error = int(status_code == 0 or (status_code is not None and status_code >= 500) or status_code in {429, 503})
-        pipe = self._client.pipeline()
-        pipe.incr(f"{base}:requests_total")
-        pipe.incrby(f"{base}:requests_error", is_error)
-        pipe.expire(f"{base}:requests_total", self.circuit_window_seconds)
-        pipe.expire(f"{base}:requests_error", self.circuit_window_seconds)
-        results = await pipe.execute()
-        total = int(results[0])
-        errors = int(results[1])
-        await self._update_latency_policy(base, latency_seconds)
-        await self._expire_domain_keys(base)
-        if total >= self.circuit_min_requests and errors / max(total, 1) >= self.circuit_error_ratio:
-            until_ms = now_ms + self.circuit_pause_seconds * 1000
-            await self._client.set(f"{base}:paused_until_ms", until_ms, ex=self.circuit_pause_seconds)
-            await self._client.hset(f"{base}:state", mapping={"status": "PAUSED", "error_ratio": errors / max(total, 1), "paused_until_ms": until_ms})
-            await self._expire_domain_keys(base)
-            logger.warning("Circuit breaker paused domain={} errors={}/{} pause={}s", domain, errors, total, self.circuit_pause_seconds)
-            return DomainHealthDecision(True, self.circuit_pause_seconds, "domain_circuit_open")
+            return
 
-        if status_code == 200:
-            successes = await self._client.incr(f"{base}:backoff_successes")
-            await self._client.expire(f"{base}:backoff_successes", self.key_ttl_seconds)
-            if successes >= self.success_reset_threshold:
-                await self._client.delete(f"{base}:backoff_failures", f"{base}:backoff_until_ms", f"{base}:backoff_successes")
-                logger.info("Reset adaptive backoff for domain={} after {} successful responses", domain, successes)
-            return DomainHealthDecision(False)
+        base = self.domain_key(domain)
+
+        if 200 <= status_code < 400:
+            await self._client.delete(f"{base}:backoff_failures")
+            return
 
         if status_code not in {429, 503}:
-            return DomainHealthDecision(False)
+            return
 
-        await self._client.delete(f"{base}:backoff_successes")
         failures = await self._client.incr(f"{base}:backoff_failures")
-        delay = min(float(os.getenv("DOMAIN_BACKOFF_MAX_SECONDS", "900")), float(os.getenv("DOMAIN_BACKOFF_BASE_SECONDS", "30")) * (2 ** min(failures - 1, 8)))
+        delay = min(
+            float(os.getenv("DOMAIN_BACKOFF_MAX_SECONDS", "900")),
+            float(os.getenv("DOMAIN_BACKOFF_BASE_SECONDS", "30")) * (2 ** min(failures - 1, 8)),
+        )
+        now_ms = int(time.time() * 1000)
         until_ms = int(now_ms + delay * 1000)
-        await self._client.set(f"{base}:backoff_until_ms", until_ms, ex=max(math.ceil(delay), self.key_ttl_seconds))
-        await self._expire_domain_keys(base)
+        await self._client.set(f"{base}:backoff_until_ms", until_ms, ex=math.ceil(delay))
         logger.warning("Applied adaptive backoff for domain={} status={} delay={}s", domain, status_code, delay)
-        return DomainHealthDecision(False, delay, "domain_backoff")
-
-    async def _update_latency_policy(self, base: str, latency_seconds: Optional[float]) -> None:
-        if latency_seconds is None or self._client is None:
-            return
-        latency_ms = max(0, int(latency_seconds * 1000))
-        if latency_ms >= self.latency_throttle_threshold_ms:
-            delay_ms = min(int(latency_ms * self.latency_delay_multiplier), int(float(os.getenv("DOMAIN_LATENCY_MAX_DELAY_SECONDS", "60")) * 1000))
-            await self._client.hset(f"{base}:policy", mapping={"latency_delay_ms": delay_ms, "last_latency_ms": latency_ms})
-        elif latency_ms <= self.latency_recovery_threshold_ms:
-            await self._client.hdel(f"{base}:policy", "latency_delay_ms")
-            await self._client.hset(f"{base}:policy", mapping={"last_latency_ms": latency_ms})
-
-    async def _expire_domain_keys(self, base: str) -> None:
-        if self._client is None:
-            return
-        keys = await self._client.keys(f"{base}:*")
-        if keys:
-            pipe = self._client.pipeline()
-            for key in keys:
-                pipe.expire(key, self.key_ttl_seconds)
-            await pipe.execute()
