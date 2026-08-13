@@ -4,18 +4,25 @@ type ApiErrorPayload = {
   error_code?: unknown;
 };
 
+function getErrorMessage(payload: unknown): string | null {
+  if (typeof payload === "string") {
+    const trimmed = payload.trim();
+    return trimmed || null;
+  }
+
+  if (!payload || typeof payload !== "object") return null;
+
+  const candidate = payload as ApiErrorPayload;
+  return getErrorMessage(candidate.message) ?? getErrorMessage(candidate.detail);
+}
+
 export async function readApiErrorMessage(response: Response, fallback: string): Promise<string> {
   const text = await response.text();
   if (!text) return fallback;
 
   try {
-    const payload = JSON.parse(text) as ApiErrorPayload;
-    if (typeof payload.message === "string" && payload.message.trim()) {
-      return payload.message;
-    }
-    if (typeof payload.detail === "string" && payload.detail.trim()) {
-      return payload.detail;
-    }
+    const payload = JSON.parse(text) as unknown;
+    return getErrorMessage(payload) ?? text;
   } catch {
     // Fall through to the raw body for non-JSON responses.
   }

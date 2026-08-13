@@ -16,6 +16,7 @@ export default function SchedulerPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [actionLoading, setActionLoading] = useState<"run-once" | "force-recrawl" | null>(null);
 
   const load = async () => {
     try {
@@ -36,15 +37,33 @@ export default function SchedulerPage() {
   }, []);
 
   const handleRunOnce = async () => {
-    const res = await runSchedulerOnce();
-    setMessage(`Scheduler processed ${res.sources} sources, scheduled ${res.scheduled} URLs.`);
-    setLogs((prev) => [{ ...res, timestamp: new Date().toISOString() }, ...prev]);
+    try {
+      setActionLoading("run-once");
+      setError(null);
+      const res = await runSchedulerOnce();
+      setMessage(`Scheduler processed ${res.sources} sources, scheduled ${res.scheduled} URLs.`);
+      setLogs((prev) => [{ ...res, timestamp: new Date().toISOString() }, ...prev]);
+    } catch (err) {
+      setMessage(null);
+      setError(err instanceof Error ? err.message : "Failed to run scheduler");
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   const handleForceRecrawl = async () => {
     if (!selectedSource) return;
-    const res = await forceRecrawl(selectedSource);
-    setMessage(`${res.operation} → ${res.status} (count: ${res.count})`);
+    try {
+      setActionLoading("force-recrawl");
+      setError(null);
+      const res = await forceRecrawl(selectedSource);
+      setMessage(`${res.operation} → ${res.status} (count: ${res.count})`);
+    } catch (err) {
+      setMessage(null);
+      setError(err instanceof Error ? err.message : "Failed to force recrawl");
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   if (loading) return <LoadingState label="Loading scheduler controls…" />;
@@ -62,9 +81,10 @@ export default function SchedulerPage() {
           <p className="mt-1 text-sm text-gray-600">Run the scheduler once across all sources.</p>
           <button
             onClick={handleRunOnce}
-            className="mt-3 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+            className="mt-3 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
+            disabled={actionLoading !== null}
           >
-            Run scheduler once
+            {actionLoading === "run-once" ? "Running…" : "Run scheduler once"}
           </button>
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
@@ -84,9 +104,10 @@ export default function SchedulerPage() {
             </select>
             <button
               onClick={handleForceRecrawl}
-              className="rounded-md bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+              className="rounded-md bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-70"
+              disabled={actionLoading !== null || !selectedSource}
             >
-              Force recrawl
+              {actionLoading === "force-recrawl" ? "Requesting…" : "Force recrawl"}
             </button>
           </div>
         </div>

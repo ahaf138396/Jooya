@@ -55,6 +55,8 @@ export default function SourcesPage({ onViewDetails }: Props) {
   const [formState, setFormState] = useState<SourceCreate>(emptyForm);
   const [policyText, setPolicyText] = useState("");
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busySourceId, setBusySourceId] = useState<number | null>(null);
 
   const fetchData = async () => {
     try {
@@ -126,6 +128,7 @@ export default function SourcesPage({ onViewDetails }: Props) {
 
   const handleSubmit = async () => {
     try {
+      setActionError(null);
       const parsedPolicy = policyText ? JSON.parse(policyText) : null;
       if (editing) {
         const payload: SourceUpdate = {
@@ -152,19 +155,39 @@ export default function SourcesPage({ onViewDetails }: Props) {
       await fetchData();
       closeModal();
     } catch (err) {
-      setActionMessage(err instanceof Error ? err.message : "Operation failed");
+      setActionMessage(null);
+      setActionError(err instanceof Error ? err.message : "Operation failed");
     }
   };
 
   const toggleActive = async (source: SourceRead) => {
-    if (source.is_active) await disableSource(source.id);
-    else await enableSource(source.id);
-    await fetchData();
+    try {
+      setBusySourceId(source.id);
+      setActionError(null);
+      if (source.is_active) await disableSource(source.id);
+      else await enableSource(source.id);
+      setActionMessage(`${source.name} ${source.is_active ? "disabled" : "enabled"} successfully`);
+      await fetchData();
+    } catch (err) {
+      setActionMessage(null);
+      setActionError(err instanceof Error ? err.message : "Failed to update source status");
+    } finally {
+      setBusySourceId(null);
+    }
   };
 
   const handleReschedule = async (source: SourceRead) => {
-    const res = await rescheduleSeeds(source.id);
-    setActionMessage(`${res.operation} → ${res.status} (count: ${res.count}) for ${source.name}`);
+    try {
+      setBusySourceId(source.id);
+      setActionError(null);
+      const res = await rescheduleSeeds(source.id);
+      setActionMessage(`${res.operation} → ${res.status} (count: ${res.count}) for ${source.name}`);
+    } catch (err) {
+      setActionMessage(null);
+      setActionError(err instanceof Error ? err.message : "Failed to reschedule source");
+    } finally {
+      setBusySourceId(null);
+    }
   };
 
   const sortIndicator = (key: SortKey) => (sortKey === key ? (sortDirection === "asc" ? "↑" : "↓") : "");
@@ -220,7 +243,8 @@ export default function SourcesPage({ onViewDetails }: Props) {
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
         </select>
-        {actionMessage && <p className="text-sm text-gray-600">{actionMessage}</p>}
+        {actionMessage && <p className="text-sm text-green-700">{actionMessage}</p>}
+        {actionError && <p className="text-sm text-red-700">{actionError}</p>}
       </div>
 
       <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
@@ -287,15 +311,17 @@ export default function SourcesPage({ onViewDetails }: Props) {
                     </button>
                     <button
                       onClick={() => toggleActive(source)}
-                      className={`rounded-md px-3 py-1 text-xs font-medium ${source.is_active ? "bg-amber-50 text-amber-700" : "bg-green-50 text-green-700"}`}
+                      className={`rounded-md px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-70 ${source.is_active ? "bg-amber-50 text-amber-700" : "bg-green-50 text-green-700"}`}
+                      disabled={busySourceId !== null}
                     >
-                      {source.is_active ? "Disable" : "Enable"}
+                      {busySourceId === source.id ? "Working…" : source.is_active ? "Disable" : "Enable"}
                     </button>
                     <button
                       onClick={() => handleReschedule(source)}
-                      className="rounded-md bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                      className="rounded-md bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-70"
+                      disabled={busySourceId !== null}
                     >
-                      Reschedule
+                      {busySourceId === source.id ? "Working…" : "Reschedule"}
                     </button>
                   </td>
                 </tr>
