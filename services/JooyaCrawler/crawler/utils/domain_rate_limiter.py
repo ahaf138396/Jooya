@@ -140,7 +140,6 @@ return {1, 0, active + 1, effective_delay_ms, 0}
             self._acquire_sha = None
 
     def domain_key(self, domain: str) -> str:
-        # استفاده از Hash Tag {domain} برای تضمین قرارگیری کلیدها در یک 슬اٹ (Redis Cluster)
         return f"rate:domain:{{{domain}}}"
 
     async def acquire(self, url: str) -> RateLimitDecision:
