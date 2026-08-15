@@ -13,7 +13,7 @@ DEFAULT_USER_AGENT = "JooyaBot/1.0"
 
 
 class Config(BaseSettings):
-    redis_url: str
+    rate_limit_url: str
     postgres_url: str
     mongo_url: str
     mongo_db: Optional[str] = None
