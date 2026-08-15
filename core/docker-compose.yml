@@ -30,14 +30,18 @@ services:
     image: mongo
     container_name: jooya_mongo
     restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
     volumes:
       - mongo_data:/data/db
+      - ./configs/mongo/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
     ports:
       - "127.0.0.1:27018:27017"
     networks:
       - backend_net
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"]
+      test: ["CMD-SHELL", "mongosh -u ${MONGO_INITDB_ROOT_USERNAME} -p ${MONGO_INITDB_ROOT_PASSWORD} --authenticationDatabase admin --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -50,15 +54,19 @@ services:
     image: redis:7-alpine
     container_name: jooya_redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+
+    command: redis-server /usr/local/etc/redis/redis.conf
     volumes:
+      - ./configs/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./configs/redis/users.acl:/usr/local/etc/redis/users.acl:ro
       - redis_data:/data
     networks:
       - backend_net
     ports:
       - "127.0.0.1:6380:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "--user", "${REDIS_ADMIN_USER}", "-a", "${REDIS_ADMIN_PASSWORD}", "ping"]
+#      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -146,15 +154,23 @@ services:
 
       MONGO_URL: ${MONGO_URL}
 
+      # --- متغیر آدرس ردیس اضافه شد ---
+      #RATE_LIMIT_URL: ${REDIS_URL:-redis://${REDIS_USER}:${REDIS_PASSWORD}@redis:6379/0}
+      RATE_LIMIT_URL: ${REDIS_URL:-redis://redis:6379/0}
+
       WORKERS: ${WORKERS}
       DEPTH: ${MAX_DEPTH}
 
       CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
       CRAWLER_AUTO_INIT_SCHEMA: ${CRAWLER_AUTO_INIT_SCHEMA:-true}
 
+    # --- پیشنهاد می‌شود depends_on نیز اضافه شود ---
+    depends_on:
+      redis:
+        condition: service_healthy
+
     networks:
       - backend_net
-
 
   # -----------------------------
   # Prometheus
