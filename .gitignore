@@ -13,3 +13,5 @@ core/configs/structure_only1.sql
 */__pychache__/
 */*.pyc
 .coverage
+core/configs/redis.conf
+core/configs/mongo/init-mongo.js
