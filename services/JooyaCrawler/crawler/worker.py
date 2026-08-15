@@ -294,7 +294,7 @@ class Worker:
         self.latency_window: deque[float] = deque(maxlen=LATENCY_WINDOW_SIZE)
         self.target_concurrency = 1.0
         self.rate_limiter = DomainRateLimiter(
-            config.redis_url,
+            config.rate_limit_url,
             default_delay_seconds=config.domain_rate_limit_default_delay_seconds,
             max_concurrency=config.domain_rate_limit_max_concurrency,
         )
