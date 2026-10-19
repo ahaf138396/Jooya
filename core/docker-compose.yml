@@ -1,4 +1,5 @@
 services:
+
   # -----------------------------
   # PostgreSQL (Main Database)
   # -----------------------------
@@ -159,7 +160,7 @@ services:
 
       WORKERS: ${WORKERS}
       DEPTH: ${MAX_DEPTH}
-
+      QUEUE_PRODUCTION_COMPLETION_RATIO: 0.5
       CRAWLER_LOG_LEVEL: ${CRAWLER_LOG_LEVEL}
       CRAWLER_AUTO_INIT_SCHEMA: ${CRAWLER_AUTO_INIT_SCHEMA:-true}
 
