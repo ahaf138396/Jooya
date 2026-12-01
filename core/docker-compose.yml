@@ -171,6 +171,9 @@ services:
       redis:
         condition: service_healthy
       radar:
+      postgres:
+        condition: service_healthy
+      mongo:
         condition: service_healthy
 
     networks:
