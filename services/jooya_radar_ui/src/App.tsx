@@ -9,10 +9,11 @@ import FrontierPage from "./pages/FrontierPage";
 import SchedulerPage from "./pages/SchedulerPage";
 import UrlInspectorPage from "./pages/UrlInspectorPage";
 import HealthPage from "./pages/HealthPage";
+import AnalysisPage from "./pages/AnalysisPage";
 import { getRefreshToken, login, logout, refreshAccessToken, subscribeToAuthState } from "./api/auth";
 import { useI18n } from "./i18n";
 
-const pageDefs = ["overview", "sources", "source-detail", "stats", "discovery", "frontier", "scheduler", "url-inspector", "health"] as const;
+const pageDefs = ["analysis", "overview", "sources", "source-detail", "stats", "discovery", "frontier", "scheduler", "url-inspector", "health"] as const;
 
 export default function App() {
   const { t, locale } = useI18n();
@@ -26,6 +27,7 @@ export default function App() {
 
   const pages = useMemo(
     () => [
+      { key: "analysis", label: t("analysis"), component: <AnalysisPage />, public: false },
       { key: "overview", label: t("overview"), component: <OverviewPage />, public: false },
       { key: "sources", label: t("sources"), component: null, public: false },
       { key: "source-detail", label: t("sourceDetail"), component: null, public: false },
@@ -118,7 +120,7 @@ export default function App() {
   return (
     <AppLayout>
       {!isAuthenticated ? (
-        <section className="mb-6 rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5 shadow-sm">
+      <section className="no-print mb-6 rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5 shadow-sm">
           {!isAuthReady ? (
             <p className="text-sm font-medium text-slate-600">{t("restoringSession")}</p>
           ) : (
@@ -137,12 +139,12 @@ export default function App() {
           )}
         </section>
       ) : (
-        <div className="mb-4 flex justify-end">
+      <div className="no-print mb-4 flex justify-end">
           <button type="button" onClick={onLogout} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white">{t("logout")}</button>
         </div>
       )}
 
-      <div className="mb-6 rounded-xl border border-slate-200/70 bg-white/80 p-2 shadow-sm backdrop-blur">
+      <div className="no-print mb-6 rounded-xl border border-slate-200/70 bg-white/80 p-2 shadow-sm backdrop-blur">
         <div className="flex flex-wrap gap-2" dir={locale === "fa" ? "rtl" : "ltr"}>
           {pages.filter((page) => page.public || isAuthenticated).map((page) => (
             <button key={page.key} type="button" className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${page.key === activeKey ? "border-blue-200 bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow" : "border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-700"}`} onClick={() => setActiveKey(page.key as (typeof pageDefs)[number])}>

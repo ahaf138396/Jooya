@@ -2,6 +2,8 @@ export type { components, operations, paths } from "./radar";
 
 import type { components } from "./radar";
 
+export type AnalysisRunRead = components["schemas"]["AnalysisRunRead"];
+export type AnalysisRunList = components["schemas"]["AnalysisRunList"];
 export type SourceKind = components["schemas"]["SourceKind"];
 export type SourceCreate = components["schemas"]["SourceCreate"];
 export type SourceUpdate = components["schemas"]["SourceUpdate"];

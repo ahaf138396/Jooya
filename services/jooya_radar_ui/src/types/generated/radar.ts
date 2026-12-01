@@ -364,6 +364,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/v1/analysis-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Analysis Runs */
+        get: operations["list_analysis_runs_api_radar_v1_analysis_runs_get"];
+        put?: never;
+        /** Start Analysis Run */
+        post: operations["start_analysis_run_api_radar_v1_analysis_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/v1/analysis-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Analysis Run */
+        get: operations["get_analysis_run_api_radar_v1_analysis_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -842,6 +877,128 @@ export interface components {
              * @description Normalized validated URL.
              */
             normalized_url: string;
+        };
+        /** AnalysisRunCreate */
+        AnalysisRunCreate: {
+            /** Url */
+            url: string;
+        };
+        /** AnalysisPageEvidence */
+        AnalysisPageEvidence: {
+            /** Url */
+            url: string;
+            /** Final Url */
+            final_url?: string | null;
+            /** Status */
+            status: string;
+            /** Http Status */
+            http_status?: number | null;
+            /** Content Type */
+            content_type?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Html Lang */
+            html_lang?: string | null;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            /** Meta Robots */
+            meta_robots?: string | null;
+            /**
+             * H1 Count
+             * @default 0
+             */
+            h1_count: number;
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count: number;
+            /**
+             * Persian Script Char Count
+             * @default 0
+             */
+            persian_script_char_count: number;
+            /**
+             * Alphabetic Char Count
+             * @default 0
+             */
+            alphabetic_char_count: number;
+            /**
+             * Internal Link Count
+             * @default 0
+             */
+            internal_link_count: number;
+            /**
+             * Inbound Internal Link Count
+             * @default 0
+             */
+            inbound_internal_link_count: number;
+            /** Headings */
+            headings?: string[];
+            /** Links */
+            links?: string[];
+            /** Error */
+            error?: string | null;
+        };
+        /** AnalysisRunSnapshot */
+        AnalysisRunSnapshot: {
+            /** Pages */
+            pages?: components["schemas"]["AnalysisPageEvidence"][];
+            /** Scoring Version */
+            scoring_version: string;
+            /** Scores */
+            scores?: {
+                [key: string]: unknown;
+            };
+            /** Coverage */
+            coverage?: {
+                [key: string]: unknown;
+            };
+            /** Findings */
+            findings?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** AnalysisRunRead */
+        AnalysisRunRead: {
+            /** Id */
+            id: string;
+            /** Original Url */
+            original_url: string;
+            /** Normalized Url */
+            normalized_url: string;
+            /** Root Host */
+            root_host: string;
+            /** Mode */
+            mode: string;
+            /** Status */
+            status: string;
+            /** Max Pages */
+            max_pages: number;
+            /** Discovered Count */
+            discovered_count: number;
+            /** Attempted Count */
+            attempted_count: number;
+            /** Successful Count */
+            successful_count: number;
+            /** Failed Count */
+            failed_count: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Error Summary */
+            error_summary?: string | null;
+            /** Scoring Version */
+            scoring_version: string;
+            result_snapshot: components["schemas"]["AnalysisRunSnapshot"];
+        };
+        /** AnalysisRunList */
+        AnalysisRunList: {
+            /** Items */
+            items: components["schemas"]["AnalysisRunRead"][];
         };
     };
     responses: never;
@@ -1927,6 +2084,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RootResponse"];
+                };
+            };
+        };
+    };
+    list_analysis_runs_api_radar_v1_analysis_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_analysis_run_api_radar_v1_analysis_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_run_api_radar_v1_analysis_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
