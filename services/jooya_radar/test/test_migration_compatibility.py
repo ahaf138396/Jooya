@@ -55,7 +55,7 @@ def test_migration_revisions_form_single_forward_apply_chain_with_downgrades() -
 
     assert len(revisions) == len(modules), "Migration revisions must be unique"
     assert roots == ["20260506_101500"]
-    assert heads == ["20260530_120000"]
+    assert heads == ["20261201_090000"]
 
     seen: list[str] = []
     current: str | None = heads[0]
@@ -71,6 +71,18 @@ def test_migration_revisions_form_single_forward_apply_chain_with_downgrades() -
         assert _called_op_names(downgrade) or "op.execute" in path.read_text(encoding="utf-8"), (
             f"{path.name} downgrade() must provide rollback operations"
         )
+
+
+def test_analysis_run_migration_adds_and_rolls_back_isolated_run_tables() -> None:
+    migration_path = MIGRATIONS_DIR / "20261201_090000_add_analysis_runs.py"
+    migration = ast.parse(migration_path.read_text(encoding="utf-8"), filename=str(migration_path))
+    upgrade = ast.unparse(_function_node(migration, "upgrade"))
+    downgrade = ast.unparse(_function_node(migration, "downgrade"))
+    assert "analysis_runs" in upgrade
+    assert "analysis_pages" in upgrade
+    assert "uq_analysis_page_run_url" in upgrade
+    assert "analysis_pages" in downgrade
+    assert "analysis_runs" in downgrade
 
 
 def test_migration_rollbacks_cover_tables_columns_and_indexes_created_by_upgrades() -> None:

@@ -63,7 +63,7 @@ def test_is_allowed_uses_cached_rules_and_refreshes_when_expired():
     service = RobotsService(repo, client)
 
     disallowed = service.is_allowed("https://example.com/private/data")
-    assert disallowed is True
+    assert disallowed is False  # The cached JooyaBot rule disallows /private.
 
     previous_fetched_at = cache.fetched_at
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from radar.api import schemas
 from radar.api.routes import debug, scheduler, sources, stats
+from radar.api.routes.analysis_runs import AnalysisRunRead
 from radar.domain.models import ErrorCategory, FrontierStatus, Source, SourceKind, SourceStats, UrlFrontier
 
 
@@ -252,3 +253,48 @@ def test_frontier_and_scheduler_endpoints_return_payloads_matching_openapi_contr
         _response_schema(contract, "/api/radar/v1/sources/{source_id}/reschedule-seeds", "post"),
         reschedule_payload,
     )
+
+
+def test_analysis_run_response_matches_openapi_contract() -> None:
+    contract = _load_openapi()
+    payload = {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "original_url": "https://example.com",
+        "normalized_url": "https://example.com/",
+        "root_host": "example.com:443",
+        "mode": "LIVE",
+        "status": "COMPLETED",
+        "max_pages": 10,
+        "discovered_count": 1,
+        "attempted_count": 1,
+        "successful_count": 1,
+        "failed_count": 0,
+        "started_at": "2026-12-01T10:00:00Z",
+        "completed_at": "2026-12-01T10:00:02Z",
+        "error_summary": None,
+        "scoring_version": "unscored-v1",
+        "result_snapshot": {
+            "scoring_version": "unscored-v1",
+            "pages": [{
+                "url": "https://example.com/",
+                "final_url": "https://example.com/",
+                "status": "COMPLETED",
+                "http_status": 200,
+                "content_type": "text/html",
+                "title": "Example",
+                "description": None,
+                "headings": ["Welcome"],
+                "links": [],
+                "error": None,
+            }],
+        },
+    }
+    validated = AnalysisRunRead.model_validate(payload).model_dump(mode="json")
+    response_schema = (
+        contract["paths"]["/api/radar/v1/analysis-runs/{run_id}"]["get"]
+        ["responses"]["200"]["content"]["application/json"]["schema"]
+    )
+    _validate_value(contract, response_schema, validated)
+
+    list_schema = _response_schema(contract, "/api/radar/v1/analysis-runs")
+    _validate_value(contract, list_schema, {"items": [validated]})
