@@ -108,6 +108,23 @@ class UrlFrontier(Base):
     source: Mapped[Source] = relationship("Source", back_populates="frontier_entries")
 
 
+class FrontierUrlSource(Base):
+    """Track every source associated with a globally deduplicated frontier URL."""
+
+    __tablename__ = "frontier_url_sources"
+    __table_args__ = (Index("idx_frontier_url_sources_source_id", "source_id"),)
+
+    frontier_id: Mapped[int] = mapped_column(
+        ForeignKey("urls_frontier.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+    )
+    discovered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+
 class RobotsCache(Base):
     __tablename__ = "robots_cache"
 

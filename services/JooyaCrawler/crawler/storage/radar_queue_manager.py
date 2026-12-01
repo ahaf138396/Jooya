@@ -30,6 +30,7 @@ ALLOWED_ERROR_CATEGORIES = {category.value for category in ErrorCategory}
 
 SCHEMA_PREFLIGHT_DEPENDENCIES = {
     "urls_frontier": "table public.urls_frontier",
+    "frontier_url_sources": "table public.frontier_url_sources",
     "sources": "table public.sources",
     "frontierstatus": "enum public.frontierstatus",
     "taskkind": "enum public.taskkind",
@@ -39,6 +40,7 @@ SCHEMA_PREFLIGHT_DEPENDENCIES = {
 SCHEMA_PREFLIGHT_QUERY = """
 SELECT
     to_regclass('public.urls_frontier') IS NOT NULL AS has_urls_frontier,
+    to_regclass('public.frontier_url_sources') IS NOT NULL AS has_frontier_url_sources,
     to_regclass('public.sources') IS NOT NULL AS has_sources,
     EXISTS (
         SELECT 1
@@ -290,6 +292,8 @@ class RadarQueueManager:
         missing: list[str] = []
         if not _has("has_urls_frontier"):
             missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["urls_frontier"])
+        if not _has("has_frontier_url_sources"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["frontier_url_sources"])
         if not _has("has_sources"):
             missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["sources"])
         if not _has("has_frontierstatus_enum"):

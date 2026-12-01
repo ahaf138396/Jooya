@@ -58,3 +58,13 @@ CREATE TABLE public.urls_frontier (
     CONSTRAINT uq_frontier_url_source UNIQUE (url, source_id, task_kind),
     CONSTRAINT urls_frontier_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id)
 );
+
+CREATE TABLE public.frontier_url_sources (
+    frontier_id integer NOT NULL,
+    source_id integer NOT NULL,
+    discovered_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT pk_frontier_url_sources PRIMARY KEY (frontier_id, source_id),
+    CONSTRAINT frontier_url_sources_frontier_id_fkey FOREIGN KEY (frontier_id) REFERENCES public.urls_frontier(id) ON DELETE CASCADE,
+    CONSTRAINT frontier_url_sources_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_frontier_url_sources_source_id ON public.frontier_url_sources (source_id);

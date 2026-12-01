@@ -90,6 +90,18 @@ def test_crawler_runtime_frontier_table_contract_matches_db_schema() -> None:
     assert "FOREIGN KEY (source_id) REFERENCES public.sources(id)" in schema_sql
 
 
+def test_global_frontier_source_link_table_is_in_schema_and_migration() -> None:
+    schema_sql = _load_structure_only_sql()
+    columns = _extract_table_columns(schema_sql, "frontier_url_sources")
+    migration_sql = _load_radar_migration_sql()
+
+    assert set(columns) == {"frontier_id", "source_id", "discovered_at"}
+    assert "PRIMARY KEY (frontier_id, source_id)" in schema_sql
+    assert "REFERENCES public.urls_frontier(id) ON DELETE CASCADE" in schema_sql
+    assert 'op.create_table(\n        "frontier_url_sources"' in migration_sql
+    assert "INSERT INTO frontier_url_sources (frontier_id, source_id, discovered_at)" in migration_sql
+
+
 def test_crawler_runtime_sources_table_contract_matches_db_schema() -> None:
     schema_sql = _load_structure_only_sql()
     columns = _extract_table_columns(schema_sql, "sources")
