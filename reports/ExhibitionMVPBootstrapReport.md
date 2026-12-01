@@ -26,6 +26,18 @@ Make a clean development/exhibition Compose start create the Radar ORM schema an
 - The Persian/English Radar panel now prompts for a new password before showing protected modules.
 - Add Psycopg 3 to the Radar image dependencies to match postgresql+psycopg URLs.
 
+## Clean start procedure
+
+From the repository root, with the local `core/.env` configured:
+
+```powershell
+docker compose -f core/docker-compose.yml up -d --build radar radar_panel crawler
+docker compose -f core/docker-compose.yml ps radar crawler
+docker compose -f core/docker-compose.yml logs --tail=100 radar
+```
+
+Set `RADAR_INITIAL_ADMIN_PASSWORD` in `core/.env` to choose the initial admin password. If it is unset, the development-only fallback is `1234`. Sign in as `admin` and complete the forced password change before using protected modules. Radar's bootstrap is idempotent after Alembic has been stamped; repeat the same Compose command to restart/update the exhibition services without dropping the database volume.
+
 ## Verification
 
 - Radar unit/API suite: 100 passed.
