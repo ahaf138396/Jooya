@@ -55,7 +55,7 @@ CREATE TABLE public.urls_frontier (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT urls_frontier_pkey PRIMARY KEY (id),
-    CONSTRAINT uq_frontier_url_source UNIQUE (url, source_id, task_kind),
+    CONSTRAINT uq_frontier_url_task_kind UNIQUE (url, task_kind),
     CONSTRAINT urls_frontier_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.sources(id)
 );
 

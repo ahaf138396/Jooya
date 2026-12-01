@@ -31,6 +31,8 @@ ALLOWED_ERROR_CATEGORIES = {category.value for category in ErrorCategory}
 SCHEMA_PREFLIGHT_DEPENDENCIES = {
     "urls_frontier": "table public.urls_frontier",
     "frontier_url_sources": "table public.frontier_url_sources",
+    "global_frontier_key": "unique index public.uq_frontier_url_task_kind",
+    "frontier_insert_defaults": "server defaults on urls_frontier.fail_count, created_at, updated_at",
     "sources": "table public.sources",
     "frontierstatus": "enum public.frontierstatus",
     "taskkind": "enum public.taskkind",
@@ -41,6 +43,15 @@ SCHEMA_PREFLIGHT_QUERY = """
 SELECT
     to_regclass('public.urls_frontier') IS NOT NULL AS has_urls_frontier,
     to_regclass('public.frontier_url_sources') IS NOT NULL AS has_frontier_url_sources,
+    to_regclass('public.uq_frontier_url_task_kind') IS NOT NULL AS has_global_frontier_key,
+    (
+        SELECT count(*) = 3
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'urls_frontier'
+          AND column_name IN ('fail_count', 'created_at', 'updated_at')
+          AND column_default IS NOT NULL
+    ) AS has_frontier_insert_defaults,
     to_regclass('public.sources') IS NOT NULL AS has_sources,
     EXISTS (
         SELECT 1
@@ -294,6 +305,10 @@ class RadarQueueManager:
             missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["urls_frontier"])
         if not _has("has_frontier_url_sources"):
             missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["frontier_url_sources"])
+        if not _has("has_global_frontier_key"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["global_frontier_key"])
+        if not _has("has_frontier_insert_defaults"):
+            missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["frontier_insert_defaults"])
         if not _has("has_sources"):
             missing.append(SCHEMA_PREFLIGHT_DEPENDENCIES["sources"])
         if not _has("has_frontierstatus_enum"):

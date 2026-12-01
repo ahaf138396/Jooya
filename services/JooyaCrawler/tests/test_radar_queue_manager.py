@@ -16,6 +16,8 @@ class RecordingConnection:
         default_preflight_row = {
             "has_urls_frontier": True,
             "has_frontier_url_sources": True,
+            "has_global_frontier_key": True,
+            "has_frontier_insert_defaults": True,
             "has_sources": True,
             "has_frontierstatus_enum": True,
             "has_taskkind_enum": True,
@@ -142,6 +144,8 @@ async def test_connect_fails_when_frontier_table_missing_after_preflight_retries
         missing_frontier = {
             "has_urls_frontier": False,
             "has_frontier_url_sources": True,
+            "has_global_frontier_key": True,
+            "has_frontier_insert_defaults": True,
             "has_sources": True,
             "has_frontierstatus_enum": True,
             "has_taskkind_enum": True,
@@ -175,6 +179,8 @@ async def test_connect_fails_fast_when_frontier_source_link_table_is_missing(mon
         missing_links = {
             "has_urls_frontier": True,
             "has_frontier_url_sources": False,
+            "has_global_frontier_key": True,
+            "has_frontier_insert_defaults": True,
             "has_sources": True,
             "has_frontierstatus_enum": True,
             "has_taskkind_enum": True,
@@ -192,6 +198,60 @@ async def test_connect_fails_fast_when_frontier_source_link_table_is_missing(mon
         await manager.connect()
 
     assert manager.pool is None
+
+@pytest.mark.anyio
+async def test_connect_fails_fast_when_global_frontier_key_is_missing(monkeypatch):
+    preflight_row = {
+        "has_urls_frontier": True,
+        "has_frontier_url_sources": True,
+        "has_global_frontier_key": False,
+        "has_frontier_insert_defaults": True,
+        "has_sources": True,
+        "has_frontierstatus_enum": True,
+        "has_taskkind_enum": True,
+        "has_errorcategory_enum": True,
+    }
+
+    async def fake_create_pool(dsn, min_size, max_size):
+        _ = (dsn, min_size, max_size)
+        return DummyPool(RecordingConnection(fetchrow_result=preflight_row))
+
+    monkeypatch.setenv("QUEUE_SCHEMA_PREFLIGHT_RETRIES", "1")
+    monkeypatch.setattr(
+        "crawler.storage.radar_queue_manager.asyncpg.create_pool", fake_create_pool
+    )
+
+    manager = RadarQueueManager()
+    with pytest.raises(RuntimeError, match="uq_frontier_url_task_kind"):
+        await manager.connect()
+
+
+@pytest.mark.anyio
+async def test_connect_fails_fast_when_frontier_insert_defaults_are_missing(monkeypatch):
+    preflight_row = {
+        "has_urls_frontier": True,
+        "has_frontier_url_sources": True,
+        "has_global_frontier_key": True,
+        "has_frontier_insert_defaults": False,
+        "has_sources": True,
+        "has_frontierstatus_enum": True,
+        "has_taskkind_enum": True,
+        "has_errorcategory_enum": True,
+    }
+
+    async def fake_create_pool(dsn, min_size, max_size):
+        _ = (dsn, min_size, max_size)
+        return DummyPool(RecordingConnection(fetchrow_result=preflight_row))
+
+    monkeypatch.setenv("QUEUE_SCHEMA_PREFLIGHT_RETRIES", "1")
+    monkeypatch.setattr(
+        "crawler.storage.radar_queue_manager.asyncpg.create_pool", fake_create_pool
+    )
+
+    manager = RadarQueueManager()
+    with pytest.raises(RuntimeError, match="server defaults on urls_frontier"):
+        await manager.connect()
+
 
 @pytest.mark.anyio
 async def test_connect_raises_after_cleanup_on_failure(monkeypatch):

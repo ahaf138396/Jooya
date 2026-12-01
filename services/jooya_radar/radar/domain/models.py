@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    func,
     Index,
     Integer,
     JSON,
@@ -79,7 +80,7 @@ class Source(Base):
 class UrlFrontier(Base):
     __tablename__ = "urls_frontier"
     __table_args__ = (
-        UniqueConstraint("url", "source_id", "task_kind", name="uq_frontier_url_source"),
+        UniqueConstraint("url", "task_kind", name="uq_frontier_url_task_kind"),
         Index("idx_frontier_source_status_scheduled", "source_id", "status", "scheduled_for"),
         Index("idx_frontier_source_depth_status", "source_id", "depth", "status"),
     )
@@ -94,15 +95,20 @@ class UrlFrontier(Base):
     scheduled_for: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     last_scheduled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     correlation_id: Mapped[Optional[str]] = mapped_column(String(36))
-    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_http_status: Mapped[Optional[int]] = mapped_column(Integer)
     last_error_code: Mapped[Optional[str]] = mapped_column(String(50))
     error_category: Mapped[Optional[ErrorCategory]] = mapped_column(
         SAEnum(ErrorCategory, name="errorcategory")
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
     source: Mapped[Source] = relationship("Source", back_populates="frontier_entries")
