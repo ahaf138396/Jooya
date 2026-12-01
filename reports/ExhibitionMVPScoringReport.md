@@ -57,4 +57,4 @@ The three full-suite failures are the same verified baseline blockers as EX-02: 
 
 ## Commit
 
-Not committed yet.
+Implementation: `2b310124418f6ee143e362266534b574cfdbc831`.
