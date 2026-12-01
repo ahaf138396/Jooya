@@ -31,8 +31,9 @@ No application runtime, migration, or deployed database schema was changed.
 ## Deployment evidence and remaining work
 
 - `docker info --format '{{.ServerVersion}}'` returned `29.9.2`, so a local Docker daemon is reachable.
-- `docker compose -f core/docker-compose.yml config --quiet` could not complete because no `core/.env` is present and required `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`, and `JWT_SECRET_KEY` values are unset. The Mongo/Redis bind-mounted config files are also absent from this checkout.
-- No application services were started, and no deployment or browser end-to-end verification is claimed.
+- A clean EX-06 worktree has no `core/.env` or Mongo/Redis bind-mounted config files. The original user checkout does contain those local files; their values were not read or printed.
+- `docker compose -f core/docker-compose.yml --env-file core/.env config --quiet` passed in the original checkout. This validates Compose interpolation only; it does not prove that the services start or become healthy.
+- `docker ps -a` showed no containers running. The original checkout has existing `core_*` data volumes, so no service was started and no deployment or browser end-to-end verification is claimed.
 - The clean-install admin password-change path and deployment configuration still need an exhibition-ready rehearsal. GitHub has no CI status checks for this branch.
 
 ## Risks
