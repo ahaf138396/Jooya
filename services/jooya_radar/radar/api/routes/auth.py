@@ -38,16 +38,20 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
 
     if upgraded_hash:
         user.password_hash = upgraded_hash
-    if user.must_change_password:
-        audit_repo.log(user_id=user.id, username=user.username, event_type="login", success=False, reason="password_change_required", ip_address=request.client.host if request.client else None)
-        session.commit()
-        raise HTTPException(status_code=403, detail='Password change required before login')
-    access, refresh, refresh_claims = issue_token_pair(user_id=str(user.id), role=user.role.value)
+    access, refresh, refresh_claims = issue_token_pair(
+        user_id=str(user.id),
+        role=user.role.value,
+        must_change_password=user.must_change_password,
+    )
     tokens_repo = AuthRefreshTokensRepository(session)
     tokens_repo.store_hash(jti=refresh_claims['jti'], user_id=user.id, token_hash=hash_refresh_token(refresh), expires_at=datetime.fromtimestamp(refresh_claims['exp'], tz=timezone.utc))
     audit_repo.log(user_id=user.id, username=user.username, event_type="login", success=True, ip_address=request.client.host if request.client else None)
     session.commit()
-    return TokenPairResponse(access_token=access, refresh_token=refresh)
+    return TokenPairResponse(
+        access_token=access,
+        refresh_token=refresh,
+        must_change_password=user.must_change_password,
+    )
 
 @router.post("/refresh", response_model=TokenPairResponse)
 def refresh_tokens(payload: RefreshRequest, session: Session = Depends(get_db)):
@@ -79,7 +83,11 @@ def refresh_tokens(payload: RefreshRequest, session: Session = Depends(get_db)):
 
     tokens_repo.revoke(stored)
 
-    access, refresh, refresh_claims = issue_token_pair(user_id=str(user.id), role=user.role.value)
+    access, refresh, refresh_claims = issue_token_pair(
+        user_id=str(user.id),
+        role=user.role.value,
+        must_change_password=user.must_change_password,
+    )
     tokens_repo.store_hash(
         jti=refresh_claims["jti"],
         user_id=user.id,
@@ -87,7 +95,11 @@ def refresh_tokens(payload: RefreshRequest, session: Session = Depends(get_db)):
         expires_at=datetime.fromtimestamp(refresh_claims["exp"], tz=timezone.utc),
     )
     session.commit()
-    return TokenPairResponse(access_token=access, refresh_token=refresh)
+    return TokenPairResponse(
+        access_token=access,
+        refresh_token=refresh,
+        must_change_password=user.must_change_password,
+    )
 
 
 @router.post("/logout", response_model=AuthStatusResponse)
