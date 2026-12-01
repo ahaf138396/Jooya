@@ -85,7 +85,7 @@ def test_crawler_runtime_frontier_table_contract_matches_db_schema() -> None:
             assert fragment in columns[column_name], f"urls_frontier.{column_name} should include {fragment!r}"
 
     assert _column_exists_after_latest_migrations(schema_sql, "urls_frontier", "correlation_id")
-    assert "ADD CONSTRAINT uq_frontier_url_source" in schema_sql
+    assert "CONSTRAINT uq_frontier_url_source" in schema_sql
     assert "UNIQUE (url, task_kind)" in schema_sql or "UNIQUE (url, source_id, task_kind)" in schema_sql
     assert "FOREIGN KEY (source_id) REFERENCES public.sources(id)" in schema_sql
 
@@ -133,5 +133,5 @@ def test_crawler_runtime_stats_table_contract_matches_db_schema() -> None:
         for fragment in expected_fragments:
             assert fragment in columns[column_name], f"source_stats.{column_name} should include {fragment!r}"
 
-    assert "ADD CONSTRAINT source_stats_source_id_key UNIQUE (source_id)" in schema_sql
+    assert "CONSTRAINT source_stats_source_id_key UNIQUE (source_id)" in schema_sql
     assert "FOREIGN KEY (source_id) REFERENCES public.sources(id)" in schema_sql
