@@ -52,6 +52,8 @@ The full suite failures are:
 2. `test_latest_migration_set_preserves_crawler_and_radar_runtime_enums` — same missing fixture.
 3. `test_is_allowed_uses_cached_rules_and_refreshes_when_expired` — existing robots-policy test expects `True`, but the current service returns `False` for its cached `Disallow: /private` rule. This change does not modify robots behavior.
 
+The robots failure was reproduced on the original local `master` checkout with `python -m pytest -q services/jooya_radar/test/test_robots_service.py::test_is_allowed_uses_cached_rules_and_refreshes_when_expired` (1 failed), confirming it predates this branch.
+
 The test warnings include existing pytest-asyncio deprecations. `git diff --check` completed without whitespace errors.
 
 ## Unverified items and risks
