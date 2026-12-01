@@ -52,8 +52,8 @@ The three full-suite failures are the same verified baseline blockers as EX-02: 
 - The migration has not been applied to PostgreSQL; Docker and deployment access are unavailable in this session.
 - EX-02 PR #102 is still a draft, so this is a stacked branch and must not merge before its base is accepted.
 - Existing full-suite failures and missing CI checks remain unresolved.
-- Findings currently use English strings; the operator dashboard and PDF need Persian presentation and RTL handling.
-- Dashboard, Persian PDF, real offline Demo Mode, robots-policy integration, durable job recovery, and end-to-end deployment rehearsal remain outstanding.
+- The operator dashboard and Persian print-to-PDF view are implemented in EX-04. The PDF is produced through the browser print dialog using “Save as PDF”; this workstream does not generate PDF files on the server.
+- Real offline Demo Mode, robots-policy integration, durable job recovery, and end-to-end deployment rehearsal remain outstanding.
 
 ## Commit
 

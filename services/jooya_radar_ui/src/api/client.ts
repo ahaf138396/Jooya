@@ -15,6 +15,7 @@ import type {
   ValidationRequest,
   ValidationResponse,
 } from "../types/generated";
+import type { AnalysisRunRead, AnalysisRunList } from "../types";
 import { getAccessToken, refreshAccessToken } from "./auth";
 import { buildUrl } from "./config";
 import { readApiErrorMessage } from "./errors";
@@ -121,6 +122,22 @@ export async function fetchSourceStats(sourceId: number): Promise<StatsRead> {
 
 export async function fetchSourceStatsList(): Promise<StatsRead[]> {
   return request<StatsRead[]>(`/api/radar/v1/stats/sources`);
+}
+
+export async function createAnalysisRun(url: string): Promise<AnalysisRunRead> {
+  return request<AnalysisRunRead>("/api/radar/v1/analysis-runs", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ url }),
+  });
+}
+
+export async function fetchAnalysisRun(runId: string): Promise<AnalysisRunRead> {
+  return request<AnalysisRunRead>(`/api/radar/v1/analysis-runs/${encodeURIComponent(runId)}`);
+}
+
+export async function fetchAnalysisRuns(limit = 20): Promise<AnalysisRunList> {
+  return request<AnalysisRunList>(`/api/radar/v1/analysis-runs?limit=${limit}`);
 }
 
 export async function fetchFrontierSample(params: {
