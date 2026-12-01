@@ -14,6 +14,7 @@ from radar.domain.models import AnalysisRun
 from radar.domain.services.analysis_service import (
     UnsafeURL,
     create_analysis_run,
+    load_demo_run,
     run_analysis,
     serialize_run,
 )
@@ -101,6 +102,14 @@ def list_analysis_runs(
         select(AnalysisRun).order_by(AnalysisRun.created_at.desc()).limit(limit)
     ).scalars().all()
     return {"items": [serialize_run(run) for run in runs]}
+
+
+@router.get("/demo", response_model=AnalysisRunRead)
+def get_demo_analysis_run():
+    try:
+        return load_demo_run()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="The prepared offline demo is unavailable.") from exc
 
 
 @router.get("/{run_id}", response_model=AnalysisRunRead)

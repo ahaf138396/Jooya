@@ -1615,6 +1615,32 @@
           }
         }
       }
+    },
+    "/api/radar/v1/analysis-runs/demo": {
+      "get": {
+        "tags": [
+          "analysis-runs"
+        ],
+        "summary": "Get Demo Analysis Run",
+        "operationId": "get_demo_analysis_run_api_radar_v1_analysis_runs_demo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisRunRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {

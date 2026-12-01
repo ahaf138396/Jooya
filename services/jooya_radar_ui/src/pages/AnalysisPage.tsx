@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { createAnalysisRun, fetchAnalysisRun, fetchAnalysisRuns } from "../api/client";
+import { createAnalysisRun, fetchAnalysisRun, fetchAnalysisRuns, fetchDemoAnalysisRun } from "../api/client";
 import type { AnalysisRunRead } from "../types";
 import { useI18n } from "../i18n";
 
@@ -65,6 +65,7 @@ export default function AnalysisPage() {
   const { locale } = useI18n();
   const fa = locale === "fa";
   const [url, setUrl] = useState("");
+  const [mode, setMode] = useState<"LIVE" | "DEMO">("LIVE");
   const [run, setRun] = useState<AnalysisRunRead | null>(null);
   const [recent, setRecent] = useState<AnalysisRunRead[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -111,16 +112,18 @@ export default function AnalysisPage() {
     };
   }, [run?.id, run?.status, loadRecent, fa]);
 
-  const onStart = async (event: FormEvent) => {
-    event.preventDefault();
+  const onStart = async (event?: FormEvent) => {
+    event?.preventDefault();
     if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const created = await createAnalysisRun(url.trim());
+      const created = mode === "DEMO" ? await fetchDemoAnalysisRun() : await createAnalysisRun(url.trim());
       setRun(created);
-      setUrl("");
-      void loadRecent();
+      if (mode === "LIVE") {
+        setUrl("");
+        void loadRecent();
+      }
     } catch (reason) {
       setError((reason as Error).message || (fa ? "شروع تحلیل ممکن نشد." : "Could not start the analysis."));
     } finally {
@@ -156,6 +159,10 @@ export default function AnalysisPage() {
     start: "شروع تحلیل",
     starting: "در حال شروع…",
     mode: "تحلیل زنده",
+    chooseLive: "تحلیل زنده",
+    chooseDemo: "حالت دمو",
+    demoLabel: "تحلیل از پیش انجام‌شده",
+    showDemo: "نمایش تحلیل از پیش انجام‌شده",
     recent: "تحلیل‌های اخیر",
     loading: "در حال دریافت…",
     noRuns: "هنوز تحلیلی ثبت نشده است.",
@@ -192,6 +199,10 @@ export default function AnalysisPage() {
     start: "Start analysis",
     starting: "Starting…",
     mode: "Live analysis",
+    chooseLive: "Live analysis",
+    chooseDemo: "Demo mode",
+    demoLabel: "Precomputed analysis",
+    showDemo: "Show precomputed analysis",
     recent: "Recent analyses",
     loading: "Loading…",
     noRuns: "No analyses yet.",
@@ -230,26 +241,18 @@ export default function AnalysisPage() {
             <h1 className="text-2xl font-bold text-slate-900">{copy.title}</h1>
             <p className="mt-1 text-sm text-slate-600">{copy.subtitle}</p>
           </div>
-          <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">{copy.mode}</span>
+          <div className="flex rounded-xl border border-slate-200 bg-white p-1" role="group" aria-label={fa ? "نوع تحلیل" : "Analysis mode"}>
+            <button type="button" aria-pressed={mode === "LIVE"} onClick={() => setMode("LIVE")} className={`rounded-lg px-3 py-2 text-xs font-semibold ${mode === "LIVE" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{copy.chooseLive}</button>
+            <button type="button" aria-pressed={mode === "DEMO"} onClick={() => setMode("DEMO")} className={`rounded-lg px-3 py-2 text-xs font-semibold ${mode === "DEMO" ? "bg-indigo-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{copy.chooseDemo}</button>
+          </div>
         </div>
-        <form onSubmit={onStart} className="flex flex-col gap-3 sm:flex-row">
+        {mode === "LIVE" ? <form onSubmit={onStart} className="flex flex-col gap-3 sm:flex-row">
           <label className="sr-only" htmlFor="analysis-url">{copy.url}</label>
-          <input
-            id="analysis-url"
-            type="url"
-            required
-            maxLength={2048}
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder={copy.placeholder}
-            autoComplete="url"
-            dir="ltr"
-            className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-left shadow-inner outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-          />
+          <input id="analysis-url" type="url" required maxLength={2048} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={copy.placeholder} autoComplete="url" dir="ltr" className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-left shadow-inner outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
           <button type="submit" disabled={submitting || !url.trim()} className="rounded-xl bg-blue-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
             {submitting ? copy.starting : copy.start}
           </button>
-        </form>
+        </form> : <button type="button" onClick={() => void onStart()} disabled={submitting} className="rounded-xl bg-indigo-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50">{submitting ? copy.starting : copy.showDemo}</button>}
         {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       </section>
 
@@ -259,7 +262,7 @@ export default function AnalysisPage() {
             <section id="analysis-report" className="analysis-report space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{copy.mode}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">{run.mode === "DEMO" ? copy.demoLabel : copy.mode}</p>
                   <h2 className="mt-1 break-all text-xl font-bold text-slate-900" dir="ltr">{run.normalized_url}</h2>
                   <p className="mt-2 text-sm text-slate-500">{copy.analyzedAt}: {formatDate(run.completed_at || run.started_at, locale)}</p>
                 </div>

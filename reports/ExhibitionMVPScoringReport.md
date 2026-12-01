@@ -53,7 +53,7 @@ The three full-suite failures are the same verified baseline blockers as EX-02: 
 - EX-02 PR #102 is still a draft, so this is a stacked branch and must not merge before its base is accepted.
 - Existing full-suite failures and missing CI checks remain unresolved.
 - The operator dashboard and Persian print-to-PDF view are implemented in EX-04. The PDF is produced through the browser print dialog using “Save as PDF”; this workstream does not generate PDF files on the server.
-- Real offline Demo Mode, robots-policy integration, durable job recovery, and end-to-end deployment rehearsal remain outstanding.
+- EX-05 adds a real offline Demo Mode backed by a dated stored LIVE run. Robots-policy integration, durable job recovery, and end-to-end deployment rehearsal remain outstanding.
 
 ## Commit
 
