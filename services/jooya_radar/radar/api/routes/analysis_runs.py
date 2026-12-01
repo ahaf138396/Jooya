@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -33,6 +33,15 @@ class AnalysisPageEvidence(BaseModel):
     content_type: str | None = None
     title: str | None = None
     description: str | None = None
+    html_lang: str | None = None
+    canonical_url: str | None = None
+    meta_robots: str | None = None
+    h1_count: int = 0
+    word_count: int = 0
+    persian_script_char_count: int = 0
+    alphabetic_char_count: int = 0
+    internal_link_count: int = 0
+    inbound_internal_link_count: int = 0
     headings: list[str] = Field(default_factory=list)
     links: list[str] = Field(default_factory=list)
     error: str | None = None
@@ -41,6 +50,9 @@ class AnalysisPageEvidence(BaseModel):
 class AnalysisRunSnapshot(BaseModel):
     pages: list[AnalysisPageEvidence] = Field(default_factory=list)
     scoring_version: str
+    scores: dict[str, Any] = Field(default_factory=dict)
+    coverage: dict[str, Any] = Field(default_factory=dict)
+    findings: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnalysisRunRead(BaseModel):
