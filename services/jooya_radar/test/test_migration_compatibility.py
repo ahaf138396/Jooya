@@ -55,7 +55,7 @@ def test_migration_revisions_form_single_forward_apply_chain_with_downgrades() -
 
     assert len(revisions) == len(modules), "Migration revisions must be unique"
     assert roots == ["20260506_101500"]
-    assert heads == ["20261201_132000"]
+    assert heads == ["20261201_132100"]
 
     seen: list[str] = []
     current: str | None = heads[0]

@@ -85,8 +85,11 @@ def test_crawler_runtime_frontier_table_contract_matches_db_schema() -> None:
             assert fragment in columns[column_name], f"urls_frontier.{column_name} should include {fragment!r}"
 
     assert _column_exists_after_latest_migrations(schema_sql, "urls_frontier", "correlation_id")
-    assert "CONSTRAINT uq_frontier_url_source" in schema_sql
-    assert "UNIQUE (url, task_kind)" in schema_sql or "UNIQUE (url, source_id, task_kind)" in schema_sql
+    assert "CONSTRAINT uq_frontier_url_task_kind" in schema_sql
+    assert "UNIQUE (url, task_kind)" in schema_sql
+    assert "fail_count integer DEFAULT 0" in schema_sql
+    assert "created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP" in schema_sql
+    assert "updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP" in schema_sql
     assert "FOREIGN KEY (source_id) REFERENCES public.sources(id)" in schema_sql
 
 
