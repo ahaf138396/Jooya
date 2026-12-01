@@ -104,7 +104,15 @@ def require_authenticated_api_user(
         return None
     if is_auth_exempt_path(path, settings.resolved_auth_exempt_paths):
         return None
-    return require_authenticated_user(credentials)
+    claims = require_authenticated_user(credentials)
+    if claims.get("must_change_password") and path not in {
+        f"{API_PREFIX}/auth/me",
+        f"{API_PREFIX}/auth/change-password",
+        f"{API_PREFIX}/auth/logout",
+        f"{API_PREFIX}/auth/refresh",
+    }:
+        raise HTTPException(status_code=403, detail="Password change required")
+    return claims
 
 
 def require_role(role: str):

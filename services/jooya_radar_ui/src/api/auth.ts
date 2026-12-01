@@ -5,12 +5,14 @@ export type TokenPair = {
   access_token: string;
   refresh_token: string;
   token_type: string;
+  must_change_password: boolean;
 };
 
 const REFRESH_TOKEN_STORAGE_KEY = "jooya.refresh_token";
 const AUTH_STATE_CHANGE_EVENT = "jooya:auth-state-change";
 
 let accessTokenMemory: string | null = null;
+let passwordChangeRequired = false;
 let refreshInFlight: Promise<string | null> | null = null;
 
 type AuthStateChangeDetail = {
@@ -41,6 +43,10 @@ export function getAccessToken() {
   return accessTokenMemory;
 }
 
+export function isPasswordChangeRequired() {
+  return passwordChangeRequired;
+}
+
 export function setRefreshToken(token: string | null) {
   if (typeof window === "undefined") return;
   if (!token) {
@@ -58,6 +64,7 @@ export function getRefreshToken() {
 export function clearAuthState() {
   setAccessToken(null);
   setRefreshToken(null);
+  passwordChangeRequired = false;
   emitAuthStateChange(false);
 }
 
@@ -69,10 +76,24 @@ export async function login(username: string, password: string): Promise<TokenPa
   });
   if (!res.ok) throw new Error(await readApiErrorMessage(res, `Login failed with ${res.status}`));
   const pair = (await res.json()) as TokenPair;
+  passwordChangeRequired = pair.must_change_password;
   setAccessToken(pair.access_token);
   setRefreshToken(pair.refresh_token);
   emitAuthStateChange(true);
   return pair;
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const accessToken = getAccessToken();
+  const res = await fetch(buildUrl("/api/radar/v1/auth/change-password"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  if (!res.ok) throw new Error(await readApiErrorMessage(res, `Password change failed with ${res.status}`));
 }
 
 export async function logout(): Promise<void> {
@@ -118,6 +139,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     }
 
     const pair = (await res.json()) as TokenPair;
+    passwordChangeRequired = pair.must_change_password;
     setAccessToken(pair.access_token);
     setRefreshToken(pair.refresh_token);
     emitAuthStateChange(true);

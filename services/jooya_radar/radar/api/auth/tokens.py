@@ -31,6 +31,7 @@ class TokenClaims:
     iat: int
     nbf: int
     exp: int
+    must_change_password: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -100,7 +101,15 @@ def _sign(payload: dict[str, Any]) -> str:
     return f"{head}.{body}.{_b64url_encode(signature)}"
 
 
-def _issue_token(*, sub: str, role: str, token_type: str, ttl: timedelta, jti: str | None = None) -> str:
+def _issue_token(
+    *,
+    sub: str,
+    role: str,
+    token_type: str,
+    ttl: timedelta,
+    jti: str | None = None,
+    must_change_password: bool = False,
+) -> str:
     settings = _settings()
     now = datetime.now(timezone.utc)
     now_ts = int(now.timestamp())
@@ -114,21 +123,25 @@ def _issue_token(*, sub: str, role: str, token_type: str, ttl: timedelta, jti: s
         "iat": now_ts,
         "nbf": now_ts,
         "exp": int((now + ttl).timestamp()),
+        "must_change_password": must_change_password,
     }
     return _sign(payload)
 
 
-def issue_access_token(*, user_id: str, role: str) -> str:
+def issue_access_token(*, user_id: str, role: str, must_change_password: bool = False) -> str:
     settings = _settings()
     return _issue_token(
         sub=user_id,
         role=role,
         token_type="access",
         ttl=timedelta(minutes=settings.jwt_access_ttl_minutes),
+        must_change_password=must_change_password,
     )
 
 
-def issue_refresh_token(*, user_id: str, role: str, jti: str | None = None) -> tuple[str, TokenClaims]:
+def issue_refresh_token(
+    *, user_id: str, role: str, jti: str | None = None, must_change_password: bool = False
+) -> tuple[str, TokenClaims]:
     settings = _settings()
     token = _issue_token(
         sub=user_id,
@@ -136,13 +149,21 @@ def issue_refresh_token(*, user_id: str, role: str, jti: str | None = None) -> t
         token_type="refresh",
         ttl=timedelta(days=settings.jwt_refresh_ttl_days),
         jti=jti,
+        must_change_password=must_change_password,
     )
     return token, extract_claims(token, expected_type="refresh")
 
 
-def issue_token_pair(*, user_id: str, role: str) -> tuple[str, str, dict[str, Any]]:
-    access = issue_access_token(user_id=user_id, role=role)
-    refresh, refresh_claims = issue_refresh_token(user_id=user_id, role=role, jti=str(uuid.uuid4()))
+def issue_token_pair(
+    *, user_id: str, role: str, must_change_password: bool = False
+) -> tuple[str, str, dict[str, Any]]:
+    access = issue_access_token(user_id=user_id, role=role, must_change_password=must_change_password)
+    refresh, refresh_claims = issue_refresh_token(
+        user_id=user_id,
+        role=role,
+        jti=str(uuid.uuid4()),
+        must_change_password=must_change_password,
+    )
     return access, refresh, refresh_claims.as_dict()
 
 
@@ -201,6 +222,7 @@ def extract_claims(token: str, *, expected_type: str) -> TokenClaims:
         iat=iat,
         nbf=nbf,
         exp=exp,
+        must_change_password=bool(claims.get("must_change_password", False)),
     )
 
 

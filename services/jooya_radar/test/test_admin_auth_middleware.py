@@ -150,6 +150,44 @@ def test_login_success_and_failure():
     _error_contract_assertion(failure["json"])
 
 
+def test_first_login_token_is_limited_until_password_changes():
+    client = _client()
+    user = _FakeUsersRepo.user
+    original_hash = user.password_hash
+    original_must_change = user.must_change_password
+    user.must_change_password = True
+    try:
+        login = client.post(
+            "/api/radar/v1/auth/login",
+            json={"username": "admin", "password": "correct-password"},
+        )
+        assert login.status_code == 200
+        assert login.json()["must_change_password"] is True
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        blocked = client.get("/api/radar/v1/stats/sources", headers=headers)
+        assert blocked.status_code == 403
+        assert blocked.json()["message"] == "Password change required"
+
+        changed = client.post(
+            "/api/radar/v1/auth/change-password",
+            headers=headers,
+            json={"current_password": "correct-password", "new_password": "StrongPassword9!"},
+        )
+        assert changed.status_code == 200
+        assert user.must_change_password is False
+
+        relogin = client.post(
+            "/api/radar/v1/auth/login",
+            json={"username": "admin", "password": "StrongPassword9!"},
+        )
+        assert relogin.status_code == 200
+        assert relogin.json()["must_change_password"] is False
+    finally:
+        user.password_hash = original_hash
+        user.must_change_password = original_must_change
+
+
 def test_access_token_valid_expired_and_tampered():
     client = _client()
     tokens = _login(client)["json"]

@@ -841,6 +841,8 @@ export interface components {
         TokenPairResponse: {
             /** Access Token */
             access_token: string;
+            /** Must Change Password */
+            must_change_password: boolean;
             /** Refresh Token */
             refresh_token: string;
             /**

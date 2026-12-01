@@ -84,6 +84,8 @@ services:
       ENV: ${ENV:-dev}
       DATABASE_URL: ${DATABASE_URL}
       RADAR_DATABASE_URL: ${RADAR_DATABASE_URL}
+      RADAR_AUTO_BOOTSTRAP_SCHEMA: ${RADAR_AUTO_BOOTSTRAP_SCHEMA:-true}
+      RADAR_INITIAL_ADMIN_PASSWORD: ${RADAR_INITIAL_ADMIN_PASSWORD:-}
       APP_HOST: ${RADAR_HOST}
       APP_PORT: ${RADAR_PORT}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be provided}
@@ -167,6 +169,8 @@ services:
     # --- پیشنهاد می‌شود depends_on نیز اضافه شود ---
     depends_on:
       redis:
+        condition: service_healthy
+      radar:
         condition: service_healthy
 
     networks:

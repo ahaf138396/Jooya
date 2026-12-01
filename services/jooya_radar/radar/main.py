@@ -1,6 +1,7 @@
 """FastAPI application entrypoint for Radar."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import time
 import uuid
 import re
@@ -166,6 +167,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_auth_settings(settings)
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if settings.radar_auto_bootstrap_schema and settings.env.lower() in {"dev", "development", "local"}:
+            from radar.infra.bootstrap import bootstrap_development_database
+
+            bootstrap_development_database(settings)
+        yield
+
     app = FastAPI(
         title="Jooya Radar",
         version="0.1.0",
@@ -173,6 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc",
         openapi_url=OPENAPI_CONTRACT_PATH,
         dependencies=[Depends(require_authenticated_api_user)],
+        lifespan=lifespan,
     )
     app.state.settings = settings
 

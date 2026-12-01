@@ -12,6 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     radar_database_url: Optional[str] = Field(default=None, alias="RADAR_DATABASE_URL")
     database_url: Optional[str] = Field(default=None, alias="DATABASE_URL")
+    radar_auto_bootstrap_schema: bool = Field(default=False, alias="RADAR_AUTO_BOOTSTRAP_SCHEMA")
+    radar_initial_admin_password: Optional[str] = Field(default=None, alias="RADAR_INITIAL_ADMIN_PASSWORD")
     app_host: str = Field(default="0.0.0.0", alias="APP_HOST")
     app_port: int = Field(default=8000, alias="APP_PORT")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
