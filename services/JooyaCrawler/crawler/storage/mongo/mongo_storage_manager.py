@@ -61,7 +61,7 @@ class MongoStorageManager:
             )
 
         await self._ensure_retention_indexes()
-        logger.info(f"Connected to MongoDB: {self.uri} (db={self.db_name})")
+        logger.info("Connected to MongoDB (db={})", self.db_name)
 
     async def close(self) -> None:
         if self.client is not None:
