@@ -64,4 +64,4 @@ The test warnings include existing pytest-asyncio deprecations. `git diff --chec
 
 ## Commit
 
-Not committed yet.
+Implementation: `30a4687ae04263a2a5eaa6f178350b2df3e5e1fb`.
