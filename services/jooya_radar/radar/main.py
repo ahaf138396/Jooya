@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
 from radar.api import schemas
-from radar.api.routes import auth, debug, discovery, health, scheduler, sources, stats
+from radar.api.routes import analysis_runs, auth, debug, discovery, health, scheduler, sources, stats
 from radar.config import Settings, get_settings
 from radar.infra.db import SessionLocal
 from radar.api.deps import require_authenticated_api_user
@@ -180,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_router.include_router(health.router)
     api_router.include_router(auth.router)
     api_router.include_router(sources.router)
+    api_router.include_router(analysis_runs.router)
     api_router.include_router(discovery.router)
     api_router.include_router(scheduler.router)
     api_router.include_router(stats.router)

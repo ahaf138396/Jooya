@@ -5,7 +5,18 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -213,7 +224,58 @@ class ApiErrorEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class AnalysisRun(Base):
+    """An operator-started website assessment, isolated from Radar Sources."""
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (Index("idx_analysis_runs_created_at", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    original_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    normalized_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    root_host: Mapped[str] = mapped_column(String(255), nullable=False)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False, default="LIVE")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="QUEUED")
+    max_pages: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    discovered_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    attempted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    successful_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    error_summary: Mapped[Optional[str]] = mapped_column(Text)
+    scoring_version: Mapped[str] = mapped_column(String(32), nullable=False, default="unscored-v1")
+    result_snapshot: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class AnalysisPage(Base):
+    """A unique page attempt and its captured extraction evidence for one run."""
+
+    __tablename__ = "analysis_pages"
+    __table_args__ = (
+        UniqueConstraint("run_id", "url", name="uq_analysis_page_run_url"),
+        Index("idx_analysis_pages_run_id", "run_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False)
+    url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    final_url: Mapped[Optional[str]] = mapped_column(String(2048))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    http_status: Mapped[Optional[int]] = mapped_column(Integer)
+    content_type: Mapped[Optional[str]] = mapped_column(String(255))
+    title: Mapped[Optional[str]] = mapped_column(Text)
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    headings: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    links: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    error: Mapped[Optional[str]] = mapped_column(String(255))
+    analyzed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 __all__ = [
+    "AnalysisRun",
+    "AnalysisPage",
     "Source",
     "UrlFrontier",
     "RobotsCache",
