@@ -118,6 +118,13 @@ def test_partial_failure_preserves_successful_page_evidence(session_factory):
             "content_type": "text/html",
             "title": "Jooya",
             "description": "A website",
+            "html_lang": "fa",
+            "canonical_url": "https://example.com/",
+            "meta_robots": None,
+            "h1_count": 1,
+            "word_count": 5,
+            "persian_script_char_count": 20,
+            "alphabetic_char_count": 20,
             "headings": ["Welcome"],
             "links": ["https://example.com/bad"],
         }
@@ -133,3 +140,23 @@ def test_partial_failure_preserves_successful_page_evidence(session_factory):
         assert (run.attempted_count, run.successful_count, run.failed_count) == (2, 1, 1)
         assert run.result_snapshot["pages"][0]["title"] == "Jooya"
         assert run.result_snapshot["pages"][1]["error"] == "network unavailable"
+
+
+def test_page_parser_captures_visible_content_and_seo_signals():
+    parser = service._PageParser()
+    parser.feed(
+        '<html lang="fa-IR"><head><title>راهنمای جویا</title>'
+        '<meta name="description" content="شرح صفحه">'
+        '<meta name="robots" content="noindex">'
+        '<link rel="canonical" href="/guide"></head>'
+        '<body><h1>راهنما</h1><p>محتوای فارسی</p>'
+        '<script>متن پنهان</script><a href="/next">بعدی</a></body></html>'
+    )
+    assert parser.html_lang == "fa-IR"
+    assert parser.title == ["راهنمای جویا"]
+    assert parser.description == "شرح صفحه"
+    assert parser.meta_robots == "noindex"
+    assert parser.canonical_url == "/guide"
+    assert parser.h1_count == 1
+    assert "متن پنهان" not in " ".join(parser.text_chunks)
+    assert parser.links == ["/next"]

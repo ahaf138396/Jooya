@@ -2654,6 +2654,69 @@
             ],
             "title": "Description"
           },
+          "html_lang": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Lang"
+          },
+          "canonical_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Url"
+          },
+          "meta_robots": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Robots"
+          },
+          "h1_count": {
+            "type": "integer",
+            "title": "H1 Count",
+            "default": 0
+          },
+          "word_count": {
+            "type": "integer",
+            "title": "Word Count",
+            "default": 0
+          },
+          "persian_script_char_count": {
+            "type": "integer",
+            "title": "Persian Script Char Count",
+            "default": 0
+          },
+          "alphabetic_char_count": {
+            "type": "integer",
+            "title": "Alphabetic Char Count",
+            "default": 0
+          },
+          "internal_link_count": {
+            "type": "integer",
+            "title": "Internal Link Count",
+            "default": 0
+          },
+          "inbound_internal_link_count": {
+            "type": "integer",
+            "title": "Inbound Internal Link Count",
+            "default": 0
+          },
           "headings": {
             "items": {
               "type": "string"
@@ -2699,6 +2762,24 @@
           "scoring_version": {
             "type": "string",
             "title": "Scoring Version"
+          },
+          "scores": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Scores"
+          },
+          "coverage": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Coverage"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Findings"
           }
         },
         "type": "object",

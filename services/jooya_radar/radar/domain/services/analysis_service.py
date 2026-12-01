@@ -97,27 +97,47 @@ class _PageParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title: list[str] = []
         self.description: str | None = None
+        self.html_lang: str | None = None
+        self.canonical_url: str | None = None
+        self.meta_robots: str | None = None
+        self.h1_count = 0
         self.headings: list[str] = []
         self.links: list[str] = []
+        self.text_chunks: list[str] = []
         self._in_title = False
         self._heading_level = 0
         self._heading_text: list[str] = []
+        self._hidden_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
+        if tag.lower() == "html":
+            self.html_lang = attributes.get("lang")
+        if tag.lower() in {"script", "style", "noscript"}:
+            self._hidden_depth += 1
         if tag.lower() == "title":
             self._in_title = True
         if tag.lower() in {"h1", "h2", "h3"}:
             self._heading_level += 1
             self._heading_text = []
-        if tag.lower() == "meta" and (attributes.get("name") or "").lower() == "description":
-            self.description = attributes.get("content")
+            if tag.lower() == "h1":
+                self.h1_count += 1
+        if tag.lower() == "meta":
+            name = (attributes.get("name") or "").lower()
+            if name == "description":
+                self.description = attributes.get("content")
+            elif name == "robots":
+                self.meta_robots = attributes.get("content")
+        if tag.lower() == "link" and "canonical" in (attributes.get("rel") or "").lower().split():
+            self.canonical_url = attributes.get("href")
         if tag.lower() == "a" and attributes.get("href"):
             self.links.append(attributes["href"] or "")
 
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == "title":
             self._in_title = False
+        if tag.lower() in {"script", "style", "noscript"} and self._hidden_depth:
+            self._hidden_depth -= 1
         if tag.lower() in {"h1", "h2", "h3"} and self._heading_level:
             heading = " ".join("".join(self._heading_text).split())
             if heading:
@@ -127,6 +147,8 @@ class _PageParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self.title.append(data)
+        if not self._hidden_depth:
+            self.text_chunks.append(data)
         if self._heading_level:
             self._heading_text.append(data)
 
@@ -164,12 +186,27 @@ def fetch_page(url: str, expected_scope: tuple[str, int | None]) -> dict:
                 html = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
                 parser = _PageParser()
                 parser.feed(html)
+                page_text = " ".join(parser.text_chunks)
+                visible_words = page_text.split()
+                alphabetic_char_count = sum(character.isalpha() for character in page_text)
+                persian_script_char_count = sum(
+                    character.isalpha()
+                    and ("\u0600" <= character <= "\u06ff" or "\u0750" <= character <= "\u077f")
+                    for character in page_text
+                )
                 return {
                     "url": current,
                     "http_status": response.status_code,
                     "content_type": content_type,
                 "title": " ".join("".join(parser.title).split())[:1000] or None,
                 "description": parser.description[:2000] if parser.description else None,
+                    "html_lang": parser.html_lang[:32] if parser.html_lang else None,
+                    "canonical_url": urljoin(current, parser.canonical_url)[:2048] if parser.canonical_url else None,
+                    "meta_robots": parser.meta_robots[:255] if parser.meta_robots else None,
+                    "h1_count": parser.h1_count,
+                    "word_count": len(visible_words),
+                    "persian_script_char_count": persian_script_char_count,
+                    "alphabetic_char_count": alphabetic_char_count,
                     "headings": [item[:300] for item in parser.headings[:20]],
                     "links": [urljoin(current, href)[:2048] for href in parser.links[:200]],
                 }
@@ -234,6 +271,13 @@ def _record_result(run_id: str, page_url: str, result: dict | None, error: str |
             page.content_type = result["content_type"]
             page.title = result["title"]
             page.description = result["description"]
+            page.html_lang = result["html_lang"]
+            page.canonical_url = result["canonical_url"]
+            page.meta_robots = result["meta_robots"]
+            page.h1_count = result["h1_count"]
+            page.word_count = result["word_count"]
+            page.persian_script_char_count = result["persian_script_char_count"]
+            page.alphabetic_char_count = result["alphabetic_char_count"]
             page.headings = result["headings"]
             page.links = result["links"]
             run.successful_count += 1
@@ -287,13 +331,28 @@ def run_analysis(run_id: str, session_factory: sessionmaker = SessionLocal, page
                 "content_type": page.content_type,
                 "title": page.title,
                 "description": page.description,
+                "html_lang": page.html_lang,
+                "canonical_url": page.canonical_url,
+                "meta_robots": page.meta_robots,
+                "h1_count": page.h1_count,
+                "word_count": page.word_count,
+                "persian_script_char_count": page.persian_script_char_count,
+                "alphabetic_char_count": page.alphabetic_char_count,
                 "headings": page.headings,
                 "links": page.links,
                 "error": page.error,
             }
             for page in pages
         ]
-        run.result_snapshot = {"pages": snapshot_pages, "scoring_version": run.scoring_version}
+        from radar.domain.services.scoring_service import score_snapshot
+
+        score_data = score_snapshot(
+            snapshot_pages,
+            root_url=root_url,
+            attempted_count=run.attempted_count,
+        )
+        run.scoring_version = score_data["scoring_version"]
+        run.result_snapshot = {"pages": snapshot_pages, **score_data}
         if run.successful_count == 0:
             run.status = "FAILED"
         elif run.failed_count or run.attempted_count < run.discovered_count:
