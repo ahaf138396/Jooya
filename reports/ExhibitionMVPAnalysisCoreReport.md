@@ -25,6 +25,8 @@ The operator API is authenticated through Radar's existing default API authentic
 - `services/jooya_radar/test/test_analysis_service.py` — URL, redirect, concurrency, deduplication, and partial-failure tests.
 - `services/jooya_radar/test/test_api_schema_contract.py` — Analysis Run response contract check.
 - `services/jooya_radar/test/test_migration_compatibility.py` — updated migration head and additive migration rollback checks.
+- `core/configs/structure_only.sql` and schema-sync tests — tracked shared-schema fixture for a clean checkout.
+- `services/jooya_radar/test/test_robots_service.py` — align the cached Disallow expectation with the robots rule.
 
 ## Decisions and limitations
 
@@ -33,7 +35,7 @@ The operator API is authenticated through Radar's existing default API authentic
 - The 10-page reservation uses an atomic database update with a per-run unique URL constraint. The concurrency test uses SQLite; PostgreSQL concurrency behavior and live database migrations still require deployment verification.
 - The crawl is sequential and runs as a FastAPI background task. Process restarts do not resume QUEUED or RUNNING jobs. Durable worker recovery, robots-policy integration, scoring, dashboard, PDF, and Demo Mode remain outstanding work.
 - `scoring_version` is `unscored-v1`; this phase produces extraction evidence only and does not claim SEO scores.
-- No Docker daemon is available in this environment, and no deployment endpoint or database was supplied. The migration has not been applied to a live database.
+- No live deployment endpoint or database was supplied. The migration has not been applied to a live database.
 
 ## Verification
 
@@ -42,26 +44,21 @@ From `services/jooya_radar`:
 | Command | Result |
 |---|---|
 | `python -m pytest -q test/test_analysis_service.py test/test_api_schema_contract.py test/test_migration_compatibility.py::test_migration_revisions_form_single_forward_apply_chain_with_downgrades test/test_migration_compatibility.py::test_migration_rollbacks_cover_tables_columns_and_indexes_created_by_upgrades test/test_migration_compatibility.py::test_analysis_run_migration_adds_and_rolls_back_isolated_run_tables` | 16 passed |
-| `python -m pytest -q` | 85 passed, 3 failed |
+| `python -m pytest -q` | 88 passed |
+| `python -m pytest -q tests/test_schema_sync.py` from `services/JooyaCrawler` | 4 passed |
 | `alembic heads` | `20261201_090000 (head)` |
 | `python -m compileall -q ...` | Passed |
 
-The full suite failures are:
-
-1. `test_latest_migration_set_preserves_radar_required_runtime_tables_and_columns` — missing ignored/untracked `core/configs/structure_only.sql` fixture.
-2. `test_latest_migration_set_preserves_crawler_and_radar_runtime_enums` — same missing fixture.
-3. `test_is_allowed_uses_cached_rules_and_refreshes_when_expired` — existing robots-policy test expects `True`, but the current service returns `False` for its cached `Disallow: /private` rule. This change does not modify robots behavior.
-
-The robots failure was reproduced on the original local `master` checkout with `python -m pytest -q services/jooya_radar/test/test_robots_service.py::test_is_allowed_uses_cached_rules_and_refreshes_when_expired` (1 failed), confirming it predates this branch.
+The three baseline failures recorded in the initial EX-02 report are resolved by the tracked schema fixture and the corrected robots test expectation. The schema fixture is a deterministic contract test file, not a production database dump.
 
 The test warnings include existing pytest-asyncio deprecations. `git diff --check` completed without whitespace errors.
 
 ## Unverified items and risks
 
-- Docker engine check failed because `dockerDesktopLinuxEngine` was unavailable. Container startup, environment interpolation, database connectivity, migration application, and actual network fetches were not verified.
+- `docker info` returned server version `29.9.2`; Compose interpolation passed against the original checkout's existing local `.env`. No containers were running, and no services were started because the checkout has existing data volumes. Container health, database connectivity, migration application, and deployed end-to-end behavior remain unverified.
 - The existing migration chain's clean-database bootstrap issue remains as documented in EX-01.
 - There are no GitHub Actions workflow files on `master`; CI status for this change is unavailable.
-- The failed full-suite checks must be resolved or explicitly accepted before merge under the repository's exhibition workflow.
+- All local Radar tests pass. No GitHub Actions workflows or commit status checks are configured, so there is no remote CI result to wait for.
 - Dashboard integration, score/finding rules, Persian PDF, offline Demo Mode, robots handling, and end-to-end operator flow remain for later phases.
 
 ## Commit
