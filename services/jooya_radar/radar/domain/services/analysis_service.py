@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
 import uuid
 from collections import deque
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -21,6 +23,7 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_DISCOVERED_URLS = 500
 REQUEST_TIMEOUT_SECONDS = 12
 USER_AGENT = "JooyaExhibitionBot/1.0 (+https://jooya.ir)"
+DEMO_RUN_PATH = Path(__file__).resolve().parents[2] / "demo" / "demo_run.json"
 
 
 class UnsafeURL(ValueError):
@@ -383,3 +386,20 @@ def serialize_run(run: AnalysisRun) -> dict:
         "scoring_version": run.scoring_version,
         "result_snapshot": run.result_snapshot,
     }
+
+
+def load_demo_run() -> dict:
+    """Return the checked-in snapshot of a real, previously completed LIVE run.
+
+    This function only reads the local file; it deliberately does not validate
+    or fetch the source URL so Demo Mode remains usable without network access.
+    """
+    data = json.loads(DEMO_RUN_PATH.read_text(encoding="utf-8"))
+    if data.get("mode") != "LIVE" or data.get("status") not in {"COMPLETED", "PARTIAL"}:
+        raise ValueError("The prepared demo must be a completed LIVE Analysis Run.")
+    snapshot = data.get("result_snapshot") or {}
+    pages = snapshot.get("pages") or []
+    if data.get("successful_count", 0) < 1 or not pages or not snapshot.get("scores"):
+        raise ValueError("The prepared demo is missing real page evidence or scores.")
+    data["mode"] = "DEMO"
+    return data

@@ -136,6 +136,10 @@ export async function fetchAnalysisRun(runId: string): Promise<AnalysisRunRead> 
   return request<AnalysisRunRead>(`/api/radar/v1/analysis-runs/${encodeURIComponent(runId)}`);
 }
 
+export async function fetchDemoAnalysisRun(): Promise<AnalysisRunRead> {
+  return request<AnalysisRunRead>("/api/radar/v1/analysis-runs/demo");
+}
+
 export async function fetchAnalysisRuns(limit = 20): Promise<AnalysisRunList> {
   return request<AnalysisRunList>(`/api/radar/v1/analysis-runs?limit=${limit}`);
 }
