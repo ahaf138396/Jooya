@@ -39,7 +39,7 @@ flowchart LR
     OS --> Dashboards[OpenSearch Dashboards]
 
     Metrics --> Prom[Prometheus]
-    Logs[Container and system logs] --> Promtail[Promtail] --> Loki[Loki)
+    Logs[Container and system logs] --> Promtail[Promtail] --> Loki[Loki]
     Prom --> Grafana[Grafana]
     Loki --> Grafana
 ```
