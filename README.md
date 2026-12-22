@@ -1,49 +1,49 @@
 # Jooya
 
-**Jooya is a modular web-crawling and Persian-oriented web-intelligence codebase.** It combines a crawl-control plane, asynchronous workers, layered HTML extraction and content filtering, explainable document-quality decisions, operational telemetry, and separate building blocks for indexing and Persian search.
+**Jooya یک پایگاه‌کد ماژولار برای خزیدن وب و هوشمندی وب با تمرکز بر زبان فارسی است.** این پروژه صفحه کنترل فرایند خزش، Workerهای ناهمگام، استخراج چندلایه HTML و پالایش محتوا، تصمیم‌گیری‌های توضیح‌پذیر درباره کیفیت اسناد، تله‌متری عملیاتی و اجزای مستقل برای نمایه‌سازی و جست‌وجوی فارسی را در کنار هم قرار می‌دهد.
 
-This repository contains more than a crawler, but it is important to distinguish implemented runtime paths from optional model backends, standalone utilities, reference configurations, and future-facing search recipes. This README documents those boundaries rather than presenting disconnected components as one finished search product.
+این مخزن چیزی فراتر از یک خزنده را در بر می‌گیرد؛ بااین‌حال، تفکیک مسیرهای اجرایی پیاده‌سازی‌شده از Backendهای اختیاری مدل، ابزارهای مستقل، پیکربندی‌های مرجع و دستورالعمل‌های جست‌وجوی آینده‌نگر اهمیت دارد. این README مرز میان این بخش‌ها را مستند می‌کند و اجزای جدا از هم را به‌عنوان یک محصول جست‌وجوی کامل و یکپارچه معرفی نمی‌کند.
 
-> **Status and scope.** The descriptions below are based on source code, configuration, tests, and repository reports. They do not claim that every optional feature is enabled, every integration is wired into the live crawl path, or that the system has passed a production deployment rehearsal.
+> **وضعیت و دامنه.** توضیحات زیر بر اساس کد منبع، پیکربندی، آزمون‌ها و گزارش‌های موجود در مخزن تهیه شده‌اند. این مستند ادعا نمی‌کند که تمام قابلیت‌های اختیاری فعال‌اند، همه یکپارچه‌سازی‌ها به مسیر زنده خزش متصل شده‌اند یا سامانه آزمون استقرار در محیط عملیاتی را با موفقیت پشت سر گذاشته است.
 
-## Contents
+## فهرست مطالب
 
-- [System at a glance](#system-at-a-glance)
-- [Architecture and data ownership](#architecture-and-data-ownership)
-- [Radar control plane](#jooya-radar)
-- [Crawler execution pipeline](#jooyacrawler)
-- [Extraction and content filtering](#extraction-and-content-filtering)
-- [Quality and decision engine](#quality-and-decision-engine)
-- [Duplicate detection](#duplicate-detection)
-- [Queues, rate control, and backpressure](#queues-rate-control-and-backpressure)
-- [Observability and monitoring](#observability-and-monitoring)
-- [Indexing and Persian search components](#indexing-and-persian-search-components)
-- [Website Analysis workflow](#website-analysis-workflow)
-- [Configuration reference](#configuration-reference)
-- [Storage model](#storage-model)
-- [Local infrastructure and production boundaries](#local-infrastructure-and-production-boundaries)
-- [Verification and known limitations](#verification-and-known-limitations)
-- [Repository map](#repository-map)
+- [نمای کلی سامانه](#نمای-کلی-سامانه)
+- [معماری و مالکیت داده](#معماری-و-مالکیت-داده)
+- [صفحه کنترل Jooya Radar](#jooya-radar)
+- [خط لوله اجرایی خزنده](#jooyacrawler)
+- [استخراج و پالایش محتوا](#استخراج-و-پالایش-محتوا)
+- [موتور کیفیت و تصمیم‌گیری](#موتور-کیفیت-و-تصمیمگیری)
+- [تشخیص محتوای تکراری](#تشخیص-محتوای-تکراری)
+- [صف‌ها، کنترل نرخ و پس‌فشار](#صفها-کنترل-نرخ-و-پسفشار)
+- [قابلیت مشاهده و پایش](#قابلیت-مشاهده-و-پایش)
+- [اجزای نمایه‌سازی و جست‌وجوی فارسی](#اجزای-نمایهسازی-و-جستوجوی-فارسی)
+- [فرایند تحلیل وب‌سایت](#فرایند-تحلیل-وبسایت)
+- [مرجع پیکربندی](#مرجع-پیکربندی)
+- [مدل ذخیره‌سازی](#مدل-ذخیرهسازی)
+- [زیرساخت محلی و مرزهای محیط عملیاتی](#زیرساخت-محلی-و-مرزهای-محیط-عملیاتی)
+- [راستی‌آزمایی و محدودیت‌های شناخته‌شده](#راستیآزمایی-و-محدودیتهای-شناختهشده)
+- [نقشه مخزن](#نقشه-مخزن)
 
-## System at a glance
+## نمای کلی سامانه
 
-| Subsystem | Purpose | Implementation status |
+| زیرسامانه | کاربرد | وضعیت پیاده‌سازی |
 |---|---|---|
-| **Jooya Radar** | Source lifecycle, scheduling, discovery, PostgreSQL frontier, authentication, operator APIs | Implemented FastAPI control plane |
-| **JooyaCrawler** | Fetching, parsing, extraction, quality evaluation, deduplication, persistence | Implemented asynchronous worker pipeline |
-| **Radar UI** | Operator interface for sources, scheduler, frontier, health, statistics, and analysis runs | React + TypeScript dashboard |
-| **Content decision engine** | Rule-based quality, spam, language, and indexability decisions | Implemented, versioned rules (decision:v3) |
-| **Optional extraction ML** | Block and sentence ranking with model-backed inference and heuristic fallback | Integration points implemented; disabled by default; model artifacts are not included |
-| **Redis domain rate limiter** | Shared per-domain pacing, concurrency, latency throttling, and circuit pause | Used by crawler workers when Redis is available; safely bypassed if unavailable |
-| **Redis Streams task adapter** | Consumer groups, ACK, pending-message recovery, and DLQ | Implemented as a separate adapter; not the active Radar frontier path |
-| **OpenSearch indexer** | Bulk upsert, deterministic IDs, retry/backoff, DLQ, metrics | Standalone service; default input is JSONL/stdin |
-| **JooyaSearch synonym builder** | Persian synonym collection, normalization, merging, and export | Standalone offline utility |
-| **OpenSearch Persian mapping and guide** | Persian analyzers, field mappings, and query recipes | Mapping and documentation exist; no end-user search API is established here |
-| **Observability stack** | Crawler metrics and centralized logs | Prometheus/Grafana/Loki/Promtail configuration and dashboard definition are present |
+| **Jooya Radar** | چرخه عمر منابع، زمان‌بندی، کشف، صف انتظار PostgreSQL، احراز هویت و APIهای اپراتوری | صفحه کنترل پیاده‌سازی‌شده با FastAPI |
+| **JooyaCrawler** | دریافت، تجزیه، استخراج، ارزیابی کیفیت، حذف موارد تکراری و ماندگار‌سازی | خط لوله اجرایی ناهمگام پیاده‌سازی‌شده |
+| **رابط کاربری Radar** | رابط اپراتوری برای منابع، زمان‌بند، صف انتظار، سلامت، آمار و اجراهای تحلیل | داشبورد React و TypeScript |
+| **موتور تصمیم‌گیری محتوا** | تصمیم‌گیری قاعده‌محور درباره کیفیت، هرزنامه، زبان و قابلیت نمایه‌سازی | قواعد نسخه‌بندی‌شده پیاده‌سازی شده‌اند (decision:v3) |
+| **یادگیری ماشین اختیاری برای استخراج** | رتبه‌بندی بلوک‌ها و جمله‌ها با استنتاج مبتنی بر مدل و بازگشت به روش ابتکاری | نقاط اتصال پیاده‌سازی شده‌اند؛ به‌صورت پیش‌فرض غیرفعال است و فایل‌های مدل در مخزن وجود ندارند |
+| **محدودکننده نرخ دامنه در Redis** | تنظیم نرخ مشترک برای هر دامنه، هم‌زمانی، محدودسازی بر اساس تأخیر و توقف مدار | در صورت در دسترس بودن Redis توسط Workerهای خزنده استفاده می‌شود؛ در صورت عدم دسترسی، به‌صورت کنترل‌شده کنار گذاشته می‌شود |
+| **آداپتور وظایف Redis Streams** | گروه‌های مصرف‌کننده، تأیید پیام، بازیابی پیام‌های در انتظار و صف پیام‌های مرده (DLQ) | به‌صورت آداپتوری مستقل پیاده‌سازی شده؛ مسیر فعال صف انتظار Radar نیست |
+| **نمایه‌ساز OpenSearch** | درج یا به‌روزرسانی گروهی، شناسه‌های قطعی، تلاش مجدد و تأخیر افزایشی، DLQ و متریک‌ها | سرویس مستقل؛ ورودی پیش‌فرض JSONL/stdin است |
+| **سازنده مترادف JooyaSearch** | گردآوری، نرمال‌سازی، ادغام و خروجی‌گیری مترادف‌های فارسی | ابزار مستقل و آفلاین |
+| **نگاشت و راهنمای فارسی OpenSearch** | تحلیل‌گرهای فارسی، نگاشت فیلدها و الگوهای Query | نگاشت و مستندات وجود دارند؛ API جست‌وجوی کاربر نهایی در این مخزن ارائه نشده است |
+| **مجموعه قابلیت مشاهده** | متریک‌های خزنده و لاگ‌های متمرکز | پیکربندی Prometheus/Grafana/Loki/Promtail و تعریف داشبورد موجود است |
 
-## Architecture and data ownership
+## معماری و مالکیت داده
 
-The main crawl path uses **Radar's PostgreSQL frontier** as its canonical scheduling queue. Radar owns planning; crawler workers own execution outcomes and extraction artifacts.
+مسیر اصلی خزش از **صف انتظار PostgreSQL متعلق به Radar** به‌عنوان صف مرجع زمان‌بندی استفاده می‌کند. مالکیت برنامه‌ریزی با Radar است و Workerهای خزنده مالک نتایج اجرا و مصنوعات استخراج‌شده هستند.
 
 ~~~mermaid
 flowchart LR
@@ -75,533 +75,533 @@ flowchart LR
     SynonymFiles -. manual deployment / integration .-> OS
 ~~~
 
-The OpenSearch and synonym paths are deliberately shown as separate components. The checked-in code does not establish a live, end-to-end crawler → broker → indexer → user-facing search API path. Likewise, the Redis Streams adapter is not the queue used by the current worker entry point: main.py creates RadarQueueManager, which consumes Radar's PostgreSQL frontier.
+مسیرهای OpenSearch و مترادف‌ها عمداً به‌عنوان اجزایی جداگانه نمایش داده شده‌اند. کد موجود در مخزن، وجود یک مسیر زنده و سرتاسری از خزنده به واسطه پیام، نمایه‌ساز و سپس API جست‌وجوی کاربرمحور را اثبات نمی‌کند. به همین ترتیب، آداپتور Redis Streams صف مورد استفاده نقطه ورود فعلی Workerها نیست: فایل main.py یک RadarQueueManager می‌سازد که از صف انتظار PostgreSQL متعلق به Radar استفاده می‌کند.
 
-### Radar ↔ Crawler ownership contract
+### قرارداد مالکیت Radar و Crawler
 
-The [data contract](data_contract.md) defines the write boundaries:
+[قرارداد داده](data_contract.md) مرزهای نوشتن داده را تعریف می‌کند:
 
-- **Radar owns** source definitions, source activation, scheduling intent, frontier planning fields, priority, task kind, and recrawl policy.
-- **Crawler owns** execution outcomes, HTTP/error results, extracted content, crawler metadata, and runtime crawl telemetry.
-- Crawler workers do not independently become the authority for source ownership or scheduling policy.
-- correlation_id is propagated for task-level tracing and must not be used as a Prometheus label because of cardinality.
+- **مالکیت Radar:** تعریف منابع، فعال‌سازی منابع، قصد زمان‌بندی، فیلدهای برنامه‌ریزی صف انتظار، اولویت، نوع وظیفه و سیاست خزش مجدد.
+- **مالکیت Crawler:** نتایج اجرا، نتایج HTTP و خطاها، محتوای استخراج‌شده، فراداده خزنده و تله‌متری زمان اجرای خزش.
+- Workerهای خزنده به‌صورت مستقل مرجع مالکیت منابع یا سیاست زمان‌بندی نمی‌شوند.
+- مقدار correlation_id برای رهگیری در سطح وظیفه منتقل می‌شود و به دلیل کاردینالیتی بالا نباید به‌عنوان Label در Prometheus استفاده شود.
 
-This split is intended to prevent competing queue owners, inconsistent task state, and accidental overwrite of scheduling decisions.
+هدف از این تفکیک، جلوگیری از شکل‌گیری چند مالک رقیب برای صف، ناسازگاری وضعیت وظایف و بازنویسی ناخواسته تصمیم‌های زمان‌بندی است.
 
 ## Jooya Radar
 
-Radar is the control plane implemented with FastAPI and PostgreSQL.
+Radar صفحه کنترل سامانه است که با FastAPI و PostgreSQL پیاده‌سازی شده است.
 
-### Source and scheduling operations
+### عملیات منابع و زمان‌بندی
 
-- Create, update, list, inspect, enable, and disable crawl sources.
-- Seed sources and schedule recrawls.
-- Trigger one-off scheduler runs and force recrawls.
-- Apply per-run and per-source frontier limits.
-- Discover URLs from sitemaps, RSS/Atom feeds, and HTML links.
-- Validate and normalize discovered URLs before frontier insertion.
-- Maintain scheduling timestamps, priorities, task kinds, and correlation IDs.
-- Refresh and evaluate robots.txt state and policy.
-- Expose source statistics, frontier views, URL inspection, health/readiness, and operator endpoints.
+- ایجاد، به‌روزرسانی، فهرست‌کردن، بررسی، فعال‌سازی و غیرفعال‌سازی منابع خزش.
+- ثبت منابع اولیه و زمان‌بندی خزش مجدد.
+- اجرای یک‌باره زمان‌بند و اجبار به خزش مجدد.
+- اعمال محدودیت صف انتظار برای هر اجرا و هر منبع.
+- کشف URLها از Sitemapها، فیدهای RSS/Atom و پیوندهای HTML.
+- اعتبارسنجی و نرمال‌سازی URLهای کشف‌شده پیش از افزودن به صف انتظار.
+- نگهداری زمان‌های زمان‌بندی، اولویت‌ها، نوع وظایف و شناسه‌های هم‌بستگی.
+- به‌روزرسانی و ارزیابی وضعیت و سیاست robots.txt.
+- ارائه آمار منابع، نمای صف انتظار، بررسی URL، سلامت و آمادگی سامانه و Endpointهای اپراتوری.
 
-### Authentication and API controls
+### احراز هویت و کنترل‌های API
 
-The repository includes access/refresh-token authentication, refresh-token rotation and revocation, password changes, authentication audit events, and API error-event handling. Production configuration has explicit startup gates for JWT secret strength and Redis-backed API rate limiting.
+مخزن شامل احراز هویت مبتنی بر Access Token و Refresh Token، چرخش و ابطال Refresh Token، تغییر گذرواژه، رویدادهای ممیزی احراز هویت و مدیریت رویدادهای خطای API است. پیکربندی محیط عملیاتی، کنترل‌های صریحی هنگام راه‌اندازی برای قدرت کلید JWT و محدودسازی نرخ API مبتنی بر Redis دارد.
 
-### Scheduler and frontier
+### زمان‌بند و صف انتظار
 
-The frontier is persisted in PostgreSQL. Radar schedules work; crawler workers claim scheduled tasks and report completion, failure, skip, or reschedule outcomes. See [data_contract.md](data_contract.md) for the ownership rules and correlation-ID contract.
+صف انتظار در PostgreSQL نگهداری می‌شود. Radar کارها را زمان‌بندی می‌کند؛ Workerهای خزنده وظایف زمان‌بندی‌شده را دریافت کرده و نتیجه تکمیل، شکست، رد یا زمان‌بندی مجدد را گزارش می‌دهند. برای مشاهده قواعد مالکیت و قرارداد شناسه هم‌بستگی، به [data_contract.md](data_contract.md) مراجعه کنید.
 
 ## JooyaCrawler
 
-JooyaCrawler is an asynchronous Python worker system. Its current entry point connects to PostgreSQL through RadarQueueManager, connects to MongoDB, starts a Prometheus endpoint, checks frontier schema readiness, bootstraps source-frontier state, and then starts supervised workers.
+JooyaCrawler یک سامانه Worker ناهمگام مبتنی بر Python است. نقطه ورود فعلی آن از طریق RadarQueueManager به PostgreSQL متصل می‌شود، به MongoDB وصل می‌شود، Endpoint مربوط به Prometheus را راه‌اندازی می‌کند، آمادگی Schema صف انتظار را بررسی می‌کند، وضعیت اولیه منابع و صف انتظار را آماده می‌سازد و سپس Workerهای تحت نظارت را اجرا می‌کند.
 
-### Worker lifecycle and resilience
+### چرخه عمر Worker و تاب‌آوری
 
-- Async HTTP fetching through HTTPX.
-- Worker-pool supervisor with configurable minimum/maximum workers.
-- Dynamic worker scaling based on queue lag and observed p95 request latency.
-- Graceful shutdown and task cancellation handling.
-- PostgreSQL schema preflight before workers are started.
-- **Strict startup:** schema-readiness failure stops startup.
-- **Degraded startup:** service can remain alive without workers while periodically retrying schema readiness.
-- CPU-bound HTML parsing is moved off the event loop through a process pool.
-- Optional GPU inference uses a bounded thread pool and semaphore; CPU fallback is supported by the model backend selection logic.
-- Task-level failures are rescheduled with bounded retry handling; terminal failures are recorded.
+- دریافت ناهمگام HTTP از طریق HTTPX.
+- ناظر مجموعه Workerها با حداقل و حداکثر تعداد قابل پیکربندی.
+- مقیاس‌دهی پویای Workerها بر اساس تأخیر صف و تأخیر مشاهده‌شده درخواست‌ها در صدک ۹۵ (p95).
+- خاموش‌شدن کنترل‌شده و مدیریت لغو وظایف.
+- بررسی اولیه Schema در PostgreSQL پیش از راه‌اندازی Workerها.
+- **راه‌اندازی سخت‌گیرانه:** شکست در آمادگی Schema باعث توقف راه‌اندازی می‌شود.
+- **راه‌اندازی تنزل‌یافته:** سرویس می‌تواند بدون Worker فعال بماند و آمادگی Schema را در بازه‌های زمانی مشخص دوباره بررسی کند.
+- پردازش HTML وابسته به CPU از طریق یک Process Pool به خارج از Event Loop منتقل می‌شود.
+- استنتاج اختیاری GPU از Thread Pool محدودشده و Semaphore استفاده می‌کند؛ منطق انتخاب Backend مدل از بازگشت به CPU پشتیبانی می‌کند.
+- وظایف ناموفق در سطح وظیفه با تعداد تلاش مجدد محدود دوباره زمان‌بندی می‌شوند؛ شکست‌های نهایی ثبت می‌شوند.
 
-### Fetch and document routing
+### دریافت و مسیریابی اسناد
 
-Before content extraction, the worker applies several gates:
+پیش از استخراج محتوا، Worker چندین مرحله کنترلی را اعمال می‌کند:
 
-1. **robots.txt:** allow/deny/retry policy is evaluated before network fetch. Fetch/parse failures are handled according to the configured fail mode, with separate fail-open/fail-closed telemetry.
-2. **Domain policy:** the worker checks the stored domain policy and can reschedule a task until the domain is eligible.
-3. **Shared domain rate control:** Redis-backed pacing and concurrency control is requested before fetching.
-4. **HTTP result handling:** non-success responses, fetch errors, empty bodies, and oversized bodies take separate paths.
-5. **Content-type routing:** HTML, XML sitemap, feed XML, and unsupported content are distinguished using response headers, URL hints, and body sniffing.
-6. **XML/feed processing:** sitemap and feed documents are parsed separately; discovered URLs are returned to Radar's frontier subject to link-production backpressure.
-7. **HTML extraction:** only HTML content proceeds through the main-content extraction and quality pipeline.
+1. **robots.txt:** سیاست اجازه، منع یا تلاش مجدد پیش از دریافت شبکه ارزیابی می‌شود. خطاهای دریافت یا تجزیه بر اساس حالت شکست پیکربندی‌شده مدیریت می‌شوند و برای حالت‌های fail-open و fail-closed تله‌متری جداگانه وجود دارد.
+2. **سیاست دامنه:** Worker سیاست ذخیره‌شده دامنه را بررسی می‌کند و می‌تواند تا زمان مجازشدن دامنه، وظیفه را دوباره زمان‌بندی کند.
+3. **کنترل نرخ مشترک دامنه:** پیش از دریافت، کنترل نرخ و هم‌زمانی مبتنی بر Redis درخواست می‌شود.
+4. **مدیریت نتیجه HTTP:** پاسخ‌های ناموفق، خطاهای دریافت، بدنه‌های خالی و بدنه‌های بیش‌ازحد بزرگ مسیرهای پردازشی جداگانه دارند.
+5. **مسیریابی بر اساس نوع محتوا:** HTML، Sitemap از نوع XML، XML فید و محتوای پشتیبانی‌نشده با استفاده از Headerهای پاسخ، نشانه‌های URL و بررسی اولیه بدنه از یکدیگر تشخیص داده می‌شوند.
+6. **پردازش XML و فید:** اسناد Sitemap و فید به‌صورت جداگانه تجزیه می‌شوند؛ URLهای کشف‌شده با رعایت پس‌فشار تولید پیوند به صف انتظار Radar بازگردانده می‌شوند.
+7. **استخراج HTML:** فقط محتوای HTML وارد خط لوله استخراج محتوای اصلی و ارزیابی کیفیت می‌شود.
 
-The worker uses a configurable maximum response body size and records skips for unsupported content and oversized responses. XML discovery has bounded per-document enqueue limits: up to 200 entries for sitemap-index handling and up to 500 URLs for ordinary sitemap/feed discovery paths.
+Worker از حداکثر اندازه قابل پیکربندی برای بدنه پاسخ استفاده می‌کند و موارد ردشده به دلیل محتوای پشتیبانی‌نشده یا پاسخ‌های بیش‌ازحد بزرگ را ثبت می‌کند. کشف XML برای هر سند محدودیت مشخصی در افزودن URL به صف دارد: حداکثر ۲۰۰ ورودی برای پردازش Sitemap Index و حداکثر ۵۰۰ URL برای مسیرهای معمول کشف Sitemap و فید.
 
-## Extraction and content filtering
+## استخراج و پالایش محتوا
 
-The HTML extraction path in crawler/parsing/html_extractor.py is a multi-stage pipeline, not a plain text dump.
+مسیر استخراج HTML در crawler/parsing/html_extractor.py یک خط لوله چندمرحله‌ای است، نه صرفاً تبدیل صفحه به متن خام.
 
-### 1. DOM cleanup and boilerplate pruning
+### ۱. پاک‌سازی DOM و حذف محتوای زائد قالبی
 
-The extractor removes structurally noisy elements such as:
+استخراج‌کننده عناصر دارای نویز ساختاری را حذف می‌کند؛ از جمله:
 
-- script, style, noscript
-- nav, footer, header, aside
-- form, iframe, svg, path
+- script، style و noscript
+- nav، footer، header و aside
+- form، iframe، svg و path
 
-It also applies hidden-content pruning, domain-specific selectors, line-level cleanup, duplicate-line removal, and boilerplate heuristics. Positive and negative container hints use class names, IDs, ARIA roles, data attributes, and common terms associated with content, navigation, widgets, advertisements, subscriptions, and social sharing.
+همچنین حذف محتوای پنهان، Selectorهای اختصاصی دامنه، پاک‌سازی در سطح خط، حذف خطوط تکراری و روش‌های ابتکاری تشخیص محتوای قالبی را اعمال می‌کند. نشانه‌های مثبت و منفی Containerها از نام Classها، IDها، نقش‌های ARIA، ویژگی‌های data و واژه‌های رایج مرتبط با محتوا، ناوبری، Widgetها، تبلیغات، اشتراک و اشتراک‌گذاری اجتماعی استفاده می‌کنند.
 
-Domain context can retain fingerprints of repeated blocks from recent pages. A block whose fingerprint repeatedly appears on the same domain can be removed as likely site-wide boilerplate. This is a domain-context heuristic, not a universal semantic classifier.
+بافت دامنه می‌تواند اثرانگشت بلوک‌های تکرارشونده را از صفحات اخیر نگهداری کند. بلوکی که اثرانگشت آن به‌طور مکرر در همان دامنه دیده شود، ممکن است به‌عنوان محتوای قالبی سراسری سایت حذف شود. این یک روش ابتکاری مبتنی بر بافت دامنه است، نه یک طبقه‌بند معنایی عمومی.
 
-### 2. Candidate block selection
+### ۲. انتخاب بلوک‌های کاندید
 
-Candidate containers include article, main, section, and div. Very short and link-heavy candidates are filtered before ranking.
+Containerهای کاندید شامل article، main، section و div هستند. موارد بسیار کوتاه و دارای پیوندهای فراوان پیش از رتبه‌بندی فیلتر می‌شوند.
 
-The block feature vector includes:
+بردار ویژگی بلوک شامل موارد زیر است:
 
-- Text length, word count, and sentence count.
-- Link-to-text ratio and punctuation ratio.
-- Heading count and semantic tag prior.
-- ARIA role and data-attribute hints.
-- CTA-to-text ratio.
-- Repeated class count and noisy-keyword hits.
+- طول متن، تعداد واژه‌ها و تعداد جمله‌ها.
+- نسبت پیوند به متن و نسبت علائم نگارشی.
+- تعداد عنوان‌ها و اولویت اولیه تگ معنایی.
+- نقش ARIA و نشانه‌های ویژگی‌های data.
+- نسبت فراخوان به اقدام (CTA) به متن.
+- تعداد Classهای تکراری و برخورد با کلیدواژه‌های نویزی.
 
-The heuristic ranker scores candidates, normalizes candidate scores, and combines them with optional ML probabilities. The best candidates are selected (up to five), overlapping candidates are deduplicated, the survivors are restored to DOM order, and adjacent blocks may be merged based on DOM proximity.
+رتبه‌بند ابتکاری به کاندیدها امتیاز می‌دهد، امتیازها را نرمال‌سازی می‌کند و آن‌ها را با احتمال‌های اختیاری ML ترکیب می‌کند. بهترین کاندیدها (حداکثر پنج مورد) انتخاب می‌شوند؛ کاندیدهای هم‌پوشان حذف می‌شوند، موارد باقی‌مانده به ترتیب DOM بازگردانده می‌شوند و بلوک‌های مجاور ممکن است بر اساس نزدیکی در DOM با هم ادغام شوند.
 
-### 3. Optional block ML backends
+### ۳. Backendهای اختیاری ML برای بلوک‌ها
 
-BlockRanker provides three model-backed inference options:
+BlockRanker سه گزینه استنتاج مبتنی بر مدل ارائه می‌کند:
 
-| Backend | Model format | Runtime |
+| Backend | قالب مدل | محیط اجرا |
 |---|---|---|
-| Logistic JSON | JSON intercept + feature weights | Lightweight Python inference |
-| Torch | TorchScript .pt / .pth | PyTorch; CPU or CUDA |
-| ONNX | .onnx | ONNX Runtime; CPU or CUDA provider when available |
+| Logistic JSON | فایل JSON شامل Intercept و وزن ویژگی‌ها | استنتاج سبک با Python |
+| Torch | TorchScript با پسوند .pt یا .pth | PyTorch؛ روی CPU یا CUDA |
+| ONNX | فایل .onnx | ONNX Runtime؛ در صورت دسترس بودن Provider مربوط به CPU یا CUDA |
 
-The configured default is **heuristic-only** (use_ml_block_ranker: false). If ML is enabled but the model path, runtime, device, or model initialization is unavailable, the ranker falls back to heuristic extraction. CUDA initialization can fall back to CPU; model initialization failure can fall back to the heuristic backend.
+حالت پیش‌فرض پیکربندی‌شده **فقط روش ابتکاری** است (use_ml_block_ranker: false). اگر ML فعال باشد اما مسیر مدل، محیط اجرا، دستگاه یا مقداردهی اولیه مدل در دسترس نباشد، رتبه‌بند به استخراج ابتکاری بازمی‌گردد. مقداردهی اولیه CUDA می‌تواند به CPU بازگردد؛ شکست در مقداردهی اولیه مدل نیز می‌تواند باعث بازگشت به Backend ابتکاری شود.
 
-When available, the block score uses configurable heuristic/ML weights (default heuristic 0.45, ML 0.55) and a configurable ML confidence threshold (default 0.55). The repository does not include trained model artifacts or a training/evaluation corpus; operators must supply a compatible model file to activate these paths.
+در صورت در دسترس بودن مدل، امتیاز بلوک از وزن‌های قابل پیکربندی روش ابتکاری و ML استفاده می‌کند (پیش‌فرض روش ابتکاری ۰٫۴۵ و ML برابر ۰٫۵۵) و آستانه اطمینان ML نیز قابل تنظیم است (پیش‌فرض ۰٫۵۵). مخزن شامل فایل‌های مدل آموزش‌دیده یا مجموعه‌داده آموزش و ارزیابی نیست؛ اپراتورها باید برای فعال‌کردن این مسیرها فایل مدل سازگار را فراهم کنند.
 
-### 4. Sentence-level noise filtering
+### ۴. پالایش نویز در سطح جمله
 
-After block selection and merging, the extractor can split the text into sentences and score likely noise using:
+پس از انتخاب و ادغام بلوک‌ها، استخراج‌کننده می‌تواند متن را به جمله‌ها تقسیم کند و با استفاده از معیارهای زیر به نویز احتمالی امتیاز بدهد:
 
-- Link ratio.
-- Noisy-word ratio.
-- Sentence length.
-- Repetition ratio.
+- نسبت پیوندها.
+- نسبت واژه‌های نویزی.
+- طول جمله.
+- نسبت تکرار.
 
-A logistic JSON sentence model can be enabled with environment configuration. The default is disabled; when the model is missing or cannot load, the sentence path records fallback and retains the rule-based cleanup behavior. The default sentence-noise threshold is 0.70.
+یک مدل جمله‌ای Logistic JSON را می‌توان از طریق پیکربندی محیط فعال کرد. این قابلیت به‌صورت پیش‌فرض غیرفعال است؛ اگر مدل وجود نداشته باشد یا بارگذاری آن ممکن نباشد، مسیر جمله‌ای وضعیت بازگشت به روش جایگزین را ثبت می‌کند و رفتار پاک‌سازی قاعده‌محور را حفظ می‌کند. آستانه پیش‌فرض نویز جمله ۰٫۷۰ است.
 
-### 5. Extraction outputs
+### ۵. خروجی‌های استخراج
 
-The extraction result carries the selected text and links alongside canonical URL, title, meta description, link density, list statistics, block fingerprints, heuristic/ML/ensemble scores, sentence counts, extraction method, and ML-attempt/fallback indicators. These outputs feed the quality adapter and operational metrics.
+نتیجه استخراج، متن و پیوندهای انتخاب‌شده را همراه با URL canonical، عنوان، توضیحات متا، تراکم پیوند، آمار فهرست‌ها، اثرانگشت بلوک‌ها، امتیازهای ابتکاری/ML/ترکیبی، تعداد جمله‌ها، روش استخراج و نشانه‌های تلاش یا بازگشت ML ارائه می‌کند. این خروجی‌ها ورودی آداپتور کیفیت و متریک‌های عملیاتی هستند.
 
-## Quality and decision engine
+## موتور کیفیت و تصمیم‌گیری
 
-The crawler's content decision engine is implemented in crawler/decisions/decision_engine.py. Its current decision version is **decision:v3**. The engine is deterministic and rule-based; it should be understood as an indexability/quality gate, not a query relevance ranker or a factuality detector.
+موتور تصمیم‌گیری محتوای خزنده در crawler/decisions/decision_engine.py پیاده‌سازی شده است. نسخه فعلی تصمیم‌گیری **decision:v3** است. این موتور قطعی و قاعده‌محور است؛ باید آن را یک دروازه کیفیت و قابلیت نمایه‌سازی دانست، نه رتبه‌بند ارتباط با Query یا آشکارساز صحت اطلاعات.
 
-### Feature construction
+### ساخت ویژگی‌ها
 
-quality_adapter.py combines extraction output with content and language features from content_features.py.
+quality_adapter.py خروجی استخراج را با ویژگی‌های محتوا و زبان از content_features.py ترکیب می‌کند.
 
-| Feature family | Signals |
+| خانواده ویژگی | نشانه‌ها |
 |---|---|
-| Text volume | Visible text length, HTML length, text/HTML ratio, word count, longest paragraph/block |
-| Lexical diversity | Unique-word ratio, most-common-word repetition penalty, short-word ratio |
-| Structure | Link density, unordered-list count, linked-list-item ratio, title and meta-description lengths |
-| Language/script | Persian/Arabic-block character ratio, token purity, script consistency, derived language confidence |
-| Extraction reliability | Top block confidence, top-1/top-2 gap, confidence variance, selected block count |
-| Model health | Extraction method, ML attempts, fallback count/rate, block-level heuristic and ML confidence |
-| Abuse/noise | Non-linguistic character ratio, URL-pattern signals, repeated-keyword and link-heavy signals |
+| حجم متن | طول متن قابل مشاهده، طول HTML، نسبت متن به HTML، تعداد واژه‌ها، طولانی‌ترین پاراگراف یا بلوک |
+| تنوع واژگانی | نسبت واژه‌های یکتا، جریمه تکرار پرتکرارترین واژه، نسبت واژه‌های کوتاه |
+| ساختار | تراکم پیوند، تعداد فهرست‌های نامرتب، نسبت موارد فهرست دارای پیوند، طول عنوان و توضیحات متا |
+| زبان و خط نوشتاری | نسبت نویسه‌های بلوک عربی/فارسی، خلوص Tokenها، سازگاری خط نوشتاری و اطمینان زبانی محاسبه‌شده |
+| قابلیت اعتماد استخراج | اطمینان بلوک برتر، فاصله امتیاز رتبه اول و دوم، واریانس اطمینان و تعداد بلوک‌های انتخاب‌شده |
+| سلامت مدل | روش استخراج، تعداد تلاش‌های ML، تعداد و نرخ بازگشت به روش جایگزین، اطمینان ابتکاری و ML در سطح بلوک |
+| سوءاستفاده و نویز | نسبت نویسه‌های غیرزبانی، نشانه‌های الگوی URL، نشانه‌های تکرار کلیدواژه و تراکم پیوند |
 
-The language calculation is a **script-oriented heuristic**. It counts characters in the Arabic Unicode block used by Persian and related scripts; it is not a full language-identification model and does not reliably distinguish Persian from Arabic, Urdu, or mixed-language pages.
+محاسبه زبان یک **روش ابتکاری مبتنی بر خط نوشتاری** است. این محاسبه نویسه‌های بلوک یونیکد عربی را که در فارسی و خط‌های مرتبط استفاده می‌شوند، می‌شمارد؛ یک مدل کامل تشخیص زبان نیست و نمی‌تواند فارسی را به‌طور قابل اتکا از عربی، اردو یا صفحات چندزبانه تفکیک کند.
 
-### Content score
+### امتیاز محتوا
 
-The base content score is assembled from weighted, bounded signals and then clamped to 0–100:
+امتیاز پایه محتوا از نشانه‌های وزن‌دهی‌شده و محدود تشکیل می‌شود و سپس در بازه صفر تا ۱۰۰ قرار می‌گیرد:
 
-| Signal | Contribution |
+| نشانه | سهم در امتیاز |
 |---|---:|
-| Word count | Up to +25 (word_count / 12) |
-| Longest block | Up to +20 (longest_block / 20) |
-| Low link density | Up to +18 ((1 - link_density) × 18) |
-| Unique-word ratio | Up to +16 |
-| Persian/Arabic-script character ratio | Up to +8 |
-| Repetition penalty | Up to −24 |
-| Excess unordered lists | Up to −10 |
-| Linked list-item ratio | Up to −10 |
-| Meta description | +5 for 70–180 chars; +2 for 20–69; −2 if absent |
-| Page kind | −6 for list pages; −15 for feeds |
+| تعداد واژه‌ها | حداکثر ۲۵+ (word_count / 12) |
+| طولانی‌ترین بلوک | حداکثر ۲۰+ (longest_block / 20) |
+| تراکم پایین پیوند | حداکثر ۱۸+ ((1 - link_density) × 18) |
+| نسبت واژه‌های یکتا | حداکثر ۱۶+ |
+| نسبت نویسه‌های خط فارسی/عربی | حداکثر ۸+ |
+| جریمه تکرار | حداکثر ۲۴− |
+| تعداد بیش‌ازحد فهرست‌های نامرتب | حداکثر ۱۰− |
+| نسبت موارد فهرست دارای پیوند | حداکثر ۱۰− |
+| توضیحات متا | ۵+ برای ۷۰ تا ۱۸۰ نویسه؛ ۲+ برای ۲۰ تا ۶۹؛ در صورت نبود ۲− |
+| نوع صفحه | ۶− برای صفحات فهرست؛ ۱۵− برای فیدها |
 
-This is a heuristic score, not a learned probability. It does not evaluate factual correctness, expertise, author reputation, source authority, or semantic relevance to a search query.
+این یک امتیاز ابتکاری است، نه احتمال یادگرفته‌شده. صحت واقعی، تخصص، اعتبار نویسنده، اعتبار منبع یا ارتباط معنایی با یک Query جست‌وجو را ارزیابی نمی‌کند.
 
-### Quality classes and hard gates
+### کلاس‌های کیفیت و دروازه‌های سخت
 
-The engine assigns one of three classes:
+موتور یکی از سه کلاس زیر را تعیین می‌کند:
 
-- **HIGH:** score at least 90, provided no hard-low, extraction-confidence, spam, or language gate downgrades it.
-- **MEDIUM:** score at least 22 when hard-low rules do not apply.
-- **LOW:** score below 22 or any applicable hard-low / critical gate.
+- **HIGH:** امتیاز حداقل ۹۰، مشروط بر اینکه هیچ قانون سخت‌گیرانه کیفیت پایین، دروازه اطمینان استخراج، هرزنامه یا زبان باعث تنزل آن نشود.
+- **MEDIUM:** امتیاز حداقل ۲۲، در صورتی که قواعد کیفیت پایین سخت‌گیرانه اعمال نشوند.
+- **LOW:** امتیاز کمتر از ۲۲ یا فعال‌شدن هر دروازه سخت‌گیرانه یا بحرانی مربوطه.
 
-Hard-low conditions include any of:
+شرایط کیفیت پایین سخت‌گیرانه شامل هر یک از موارد زیر است:
 
-- Feed page.
-- Fewer than 80 words.
-- Longest block shorter than 120 characters.
-- Link density above 0.70.
-- Repetition penalty above 0.75.
+- صفحه فید.
+- کمتر از ۸۰ واژه.
+- کوتاه‌تر بودن طولانی‌ترین بلوک از ۱۲۰ نویسه.
+- تراکم پیوند بیشتر از ۰٫۷۰.
+- جریمه تکرار بیشتر از ۰٫۷۵.
 
-If extraction confidence is present and the top confidence is below 0.62, the top-1/top-2 gap is below 0.08, or confidence variance is below 0.002, a HIGH result is downgraded to MEDIUM. This is a conservative extraction-confidence check; it does not prove that the extraction is correct.
+اگر اطمینان استخراج موجود باشد و اطمینان بلوک برتر کمتر از ۰٫۶۲، فاصله رتبه اول و دوم کمتر از ۰٫۰۸ یا واریانس اطمینان کمتر از ۰٫۰۰۲ باشد، نتیجه HIGH به MEDIUM تنزل می‌کند. این یک بررسی محافظه‌کارانه اطمینان استخراج است و صحت استخراج را اثبات نمی‌کند.
 
-### Spam scoring and flags
+### امتیازدهی هرزنامه و پرچم‌ها
 
-Spam diagnostics add bounded penalties for several explainable patterns:
+تشخیص هرزنامه برای چند الگوی قابل توضیح، جریمه‌های محدودشده‌ای اضافه می‌کند:
 
-- **Keyword repetition abuse:** repetition penalty at least 0.22 or unique-word ratio at most 0.28.
-- **Anchor-to-body ratio high:** link density at least 0.55 or linked list-item ratio at least 0.65.
-- **Non-linguistic character ratio high:** ratio at least 0.22.
-- **URL pattern abuse:** repeated search/tag/category/page path patterns or multiple pagination/sort/filter/tracking query signals.
+- **سوءاستفاده از تکرار کلیدواژه:** جریمه تکرار حداقل ۰٫۲۲ یا نسبت واژه‌های یکتا حداکثر ۰٫۲۸.
+- **بالابودن نسبت Anchor به بدنه:** تراکم پیوند حداقل ۰٫۵۵ یا نسبت موارد فهرست دارای پیوند حداقل ۰٫۶۵.
+- **بالابودن نسبت نویسه‌های غیرزبانی:** نسبت حداقل ۰٫۲۲.
+- **سوءاستفاده از الگوی URL:** الگوهای تکراری مسیر جست‌وجو/برچسب/دسته‌بندی/صفحه یا چندین نشانه صفحه‌بندی/مرتب‌سازی/فیلتر/رهگیری در Query.
 
-The spam score is clamped to 0–100. The spam gate triggers at **45** or when either critical flag (url_spam_pattern_abuse, keyword_repetition_abuse) is present. A triggered spam gate forces LOW quality. Flags and component scores are returned with the decision for inspection.
+امتیاز هرزنامه در بازه صفر تا ۱۰۰ محدود می‌شود. دروازه هرزنامه با رسیدن امتیاز به **۴۵** یا وجود هر یک از دو پرچم بحرانی (url_spam_pattern_abuse، keyword_repetition_abuse) فعال می‌شود. فعال‌شدن این دروازه کیفیت را به LOW تبدیل می‌کند. پرچم‌ها و امتیازهای اجزا همراه تصمیم بازگردانده می‌شوند تا قابل بررسی باشند.
 
-### Language gate and final indexability decision
+### دروازه زبان و تصمیم نهایی قابلیت نمایه‌سازی
 
-The language confidence formula is:
+فرمول اطمینان زبان به این صورت است:
 
 ~~~text
-0.50 × Persian/Arabic-script character ratio
-+ 0.30 × language token purity
-+ 0.20 × script consistency
+0.50 × نسبت نویسه‌های خط فارسی/عربی
++ 0.30 × خلوص Tokenهای زبان
++ 0.20 × سازگاری خط نوشتاری
 ~~~
 
-The default minimum confidence is **0.35**. The default policy is downgrade: a language-gate failure downgrades HIGH → MEDIUM → LOW. The alternative skip policy sets skip_indexing directly. LOW quality is not indexable by default.
+حداقل اطمینان پیش‌فرض **۰٫۳۵** است. سیاست پیش‌فرض downgrade است: شکست در دروازه زبان، کیفیت را از HIGH به MEDIUM و سپس به LOW تنزل می‌دهد. سیاست جایگزین skip مستقیماً مقدار skip_indexing را فعال می‌کند. کیفیت LOW به‌صورت پیش‌فرض قابلیت نمایه‌سازی ندارد.
 
-The final decision includes the decision version, content quality, content score, spam score and flags, language signals, language policy, page kind, gate outcomes, and skip_indexing.
+تصمیم نهایی شامل نسخه تصمیم‌گیری، کیفیت محتوا، امتیاز محتوا، امتیاز و پرچم‌های هرزنامه، نشانه‌های زبان، سیاست زبان، نوع صفحه، نتایج دروازه‌ها و skip_indexing است.
 
-> **Calibration warning:** thresholds and weights are hand-authored heuristics. Repository reports recommend building a judged Persian corpus and calibrating thresholds against real pages. They should not be presented as statistically validated quality probabilities.
+> **هشدار کالیبراسیون:** آستانه‌ها و وزن‌ها، قواعد ابتکاری هستند که به‌صورت دستی تعریف شده‌اند. گزارش‌های مخزن ساخت یک مجموعه‌داده فارسی ارزیابی‌شده توسط انسان و تنظیم آستانه‌ها بر اساس صفحات واقعی را توصیه می‌کنند. نباید این مقادیر را به‌عنوان احتمال‌های کیفیت که از نظر آماری اعتبارسنجی شده‌اند معرفی کرد.
 
-## Duplicate detection
+## تشخیص محتوای تکراری
 
-Duplicate checks run after extraction and before the final persistence/quality outcome is recorded.
+بررسی موارد تکراری پس از استخراج و پیش از ثبت نتیجه نهایی کیفیت و ماندگار‌سازی انجام می‌شود.
 
-### Exact duplicate
+### تکراری دقیق
 
-- Text is lowercased and tokenized into Unicode word tokens.
-- Canonical tokens are joined with spaces.
-- SHA-256 is calculated over the canonicalized text.
-- The worker searches a bounded recent candidate window for a matching page under the same domain/source context.
+- متن به حروف کوچک تبدیل و به Tokenهای واژه‌ای یونیکد تقسیم می‌شود.
+- Tokenهای canonical با فاصله به هم متصل می‌شوند.
+- مقدار SHA-256 روی متن canonical‌شده محاسبه می‌شود.
+- Worker در یک پنجره محدود از کاندیدهای اخیر، صفحه منطبقی را در همان بافت دامنه/منبع جست‌وجو می‌کند.
 
-### Near duplicate
+### تکراری نزدیک
 
-- Text is tokenized into word tokens.
-- Three-word shingles are generated by default.
-- Each shingle is hashed with 64-bit BLAKE2b.
-- A 64-bit SimHash fingerprint is assembled from the weighted bit votes.
-- Similarity is computed from Hamming distance:
+- متن به Tokenهای واژه‌ای تقسیم می‌شود.
+- به‌صورت پیش‌فرض Shingleهای سه‌واژه‌ای تولید می‌شوند.
+- هر Shingle با BLAKE2b شصت‌وچهاربیتی Hash می‌شود.
+- یک اثرانگشت SimHash شصت‌وچهاربیتی از رأی‌های وزن‌دار بیت‌ها ساخته می‌شود.
+- شباهت از فاصله همینگ محاسبه می‌شود:
 
 ~~~text
 similarity = 1 - (Hamming distance / 64)
 ~~~
 
-The default near-duplicate threshold is **0.92** and can be changed with NEAR_DUP_THRESHOLD / crawler configuration. Exact and near-duplicate outcomes are persisted as metadata, associated with the matching page where available, and counted separately in metrics. A duplicate causes the document to be treated as not useful for indexing.
+آستانه پیش‌فرض تشخیص تکراری نزدیک **۰٫۹۲** است و از طریق NEAR_DUP_THRESHOLD یا پیکربندی خزنده قابل تغییر است. نتایج تکراری دقیق و نزدیک به‌عنوان فراداده ذخیره می‌شوند، در صورت وجود به صفحه منطبق پیوند می‌خورند و در متریک‌ها به‌صورت جداگانه شمارش می‌شوند. سند تکراری برای نمایه‌سازی، غیرمفید در نظر گرفته می‌شود.
 
-This is crawler-side candidate comparison over stored recent metadata; it is not a global, query-time duplicate-collapse feature in a user-facing search engine.
+این قابلیت مقایسه کاندیدها در سمت خزنده و بر اساس فراداده اخیر ذخیره‌شده است؛ قابلیت ادغام سراسری اسناد تکراری هنگام اجرای Query در یک موتور جست‌وجوی کاربرمحور نیست.
 
-## Queues, rate control, and backpressure
+## صف‌ها، کنترل نرخ و پس‌فشار
 
-These mechanisms solve different problems and should not be conflated.
+این سازوکارها مسائل متفاوتی را حل می‌کنند و نباید با یکدیگر اشتباه گرفته شوند.
 
-### PostgreSQL frontier — active crawl queue
+### صف انتظار PostgreSQL؛ صف فعال خزش
 
-The current crawler entry point constructs RadarQueueManager and reads Radar's PostgreSQL frontier. The manager supports scheduled-task dequeue, task completion/failure, retry/reschedule, terminal failure, scheduled-count inspection, and link-production pause checks. This is the active crawl task path.
+نقطه ورود فعلی خزنده RadarQueueManager را می‌سازد و صف انتظار PostgreSQL متعلق به Radar را می‌خواند. این مدیر از دریافت وظایف زمان‌بندی‌شده از صف، ثبت تکمیل یا شکست وظیفه، تلاش مجدد و زمان‌بندی مجدد، ثبت شکست نهایی، بررسی تعداد وظایف زمان‌بندی‌شده و کنترل توقف تولید پیوند پشتیبانی می‌کند. این مسیر فعال وظایف خزش است.
 
-### Redis Streams adapter — separate implementation
+### آداپتور Redis Streams؛ پیاده‌سازی مستقل
 
-crawler/queues/redis_streams_queue_adapter.py and CrawlTaskMessage implement a Redis Streams adapter with:
+فایل crawler/queues/redis_streams_queue_adapter.py و کلاس CrawlTaskMessage یک آداپتور Redis Streams با قابلیت‌های زیر پیاده‌سازی می‌کنند:
 
-- Idempotent consumer-group creation.
-- XADD enqueue and XREADGROUP consumption.
-- Explicit XACK acknowledgement.
-- Stale pending-message recovery with XAUTOCLAIM.
-- Poison-payload isolation.
-- Dead-letter stream transfer with original stream/message metadata.
+- ایجاد Idempotent گروه مصرف‌کننده.
+- افزودن پیام با XADD و مصرف با XREADGROUP.
+- تأیید صریح پیام با XACK.
+- بازیابی پیام‌های قدیمی و در انتظار با XAUTOCLAIM.
+- جداسازی Payloadهای مخرب یا غیرقابل پردازش.
+- انتقال پیام‌ها به Stream پیام‌های مرده همراه با فراداده Stream و پیام اصلی.
 
-The adapter has unit tests, but it is **not wired into the current main.py worker queue**. It must not be described as the active production queue or as a completed Radar-to-Redis migration.
+این آداپتور آزمون‌های واحد دارد، اما **به صف Worker در main.py فعلی متصل نشده است**. نباید آن را صف فعال محیط عملیاتی یا مهاجرت تکمیل‌شده Radar به Redis معرفی کرد.
 
-### Redis-backed per-domain rate limiter
+### محدودکننده نرخ هر دامنه مبتنی بر Redis
 
-Workers instantiate DomainRateLimiter, which uses Redis and an atomic Lua acquisition script to coordinate domain-level state across workers:
+Workerها نمونه‌ای از DomainRateLimiter می‌سازند که برای هماهنگ‌سازی وضعیت سطح دامنه میان Workerها از Redis و یک اسکریپت اتمیک Lua استفاده می‌کند:
 
-- Minimum request interval derived from default delay, robots crawl-delay, and latency-based delay.
-- Per-domain in-flight request semaphore with expiring leases.
-- Next-allowed timestamp, backoff, and pause state.
-- Response-aware latency throttling and recovery.
-- Error-window circuit pause for domains with sustained failures.
-- Metrics for rate-limit hits and applied delays.
+- حداقل فاصله درخواست برگرفته از تأخیر پیش‌فرض، crawl-delay در robots و تأخیر مبتنی بر Latency.
+- Semaphore درخواست‌های در حال اجرا برای هر دامنه، همراه با Leaseهای دارای زمان انقضا.
+- Timestamp مجازبودن درخواست بعدی، وضعیت Backoff و توقف.
+- محدودسازی و بازیابی تأخیر با توجه به پاسخ.
+- توقف مدار برای دامنه‌هایی که در یک بازه خطای مشخص، شکست‌های مداوم دارند.
+- متریک‌های مربوط به برخورد با محدودکننده نرخ و تأخیرهای اعمال‌شده.
 
-If the Redis package or connection is unavailable, the limiter logs a warning and **bypasses centralized rate limiting** for that process. This graceful degradation preserves crawler availability but removes the shared cross-worker guarantee; it is not equivalent to a healthy Redis-backed deployment.
+اگر بسته Redis یا اتصال آن در دسترس نباشد، محدودکننده هشدار ثبت می‌کند و **محدودسازی نرخ متمرکز را برای آن فرایند کنار می‌گذارد**. این تنزل کنترل‌شده، دسترس‌پذیری خزنده را حفظ می‌کند اما تضمین مشترک میان Workerها را از بین می‌برد؛ بنابراین معادل استقرار سالم مبتنی بر Redis نیست.
 
-### Backpressure and adaptive concurrency
+### پس‌فشار و هم‌زمانی تطبیقی
 
-Two control loops are present:
+دو حلقه کنترلی وجود دارد:
 
-1. **Worker-local backpressure:** scheduled frontier lag selects normal, soft, hard, or fail-safe pacing. Default lag thresholds are 200, 1,000, and 3,000 scheduled tasks, with default sleeps of 0.5, 2, and 5 seconds. These values are configurable.
-2. **Worker-pool supervisor:** the main process periodically compares queue lag and maximum observed worker p95 latency, then scales the number of workers between configured minimum and maximum bounds. Defaults include a 5-second check interval, 20-second cooldown, scale-up lag threshold 200, scale-down lag threshold 20, and latency thresholds of 1.2s / 2.5s.
+1. **پس‌فشار محلی Worker:** تأخیر صف انتظار زمان‌بندی‌شده، حالت عادی، نرم، سخت یا ایمن در شرایط بحرانی را برای کنترل سرعت انتخاب می‌کند. آستانه‌های پیش‌فرض تأخیر صف ۲۰۰، ۱٬۰۰۰ و ۳٬۰۰۰ وظیفه زمان‌بندی‌شده هستند و زمان‌های خواب پیش‌فرض به‌ترتیب ۰٫۵، ۲ و ۵ ثانیه‌اند. این مقادیر قابل تنظیم هستند.
+2. **ناظر مجموعه Workerها:** فرایند اصلی به‌صورت دوره‌ای تأخیر صف و بیشترین تأخیر مشاهده‌شده p95 در Workerها را مقایسه می‌کند و سپس تعداد Workerها را در محدوده حداقل و حداکثر پیکربندی‌شده تغییر می‌دهد. مقادیر پیش‌فرض شامل فاصله بررسی ۵ ثانیه، دوره انتظار ۲۰ ثانیه، آستانه افزایش مقیاس تأخیر صف ۲۰۰، آستانه کاهش مقیاس ۲۰ و آستانه‌های تأخیر ۱٫۲ و ۲٫۵ ثانیه هستند.
 
-Within each worker, a rolling latency window also adjusts a target-concurrency factor. That factor affects pacing; it is not a distributed cluster scheduler.
+در هر Worker، یک پنجره لغزان تأخیر نیز ضریب هم‌زمانی هدف را تنظیم می‌کند. این ضریب بر کنترل سرعت اثر می‌گذارد و یک زمان‌بند توزیع‌شده در سطح کلاستر نیست.
 
-## Observability and monitoring
+## قابلیت مشاهده و پایش
 
-Jooya includes instrumentation at worker, fetch, extraction, content-quality, queue, startup, and indexing layers.
+Jooya در لایه‌های Worker، دریافت، استخراج، کیفیت محتوا، صف، راه‌اندازی و نمایه‌سازی ابزارهای پایش دارد.
 
-### Crawler metrics
+### متریک‌های خزنده
 
-The metrics server is exposed at **/metrics on port 8000** by the crawler process. The metric families include:
+سرور متریک‌ها توسط فرایند خزنده در مسیر **/metrics روی درگاه ۸۰۰۰** ارائه می‌شود. خانواده‌های متریک شامل موارد زیر هستند:
 
-| Area | Representative metrics |
+| حوزه | نمونه متریک‌ها |
 |---|---|
-| Worker lifecycle | jooya_worker_processed_total, jooya_worker_failed_total, jooya_worker_active |
-| HTTP fetch | jooya_requests_total, jooya_failed_requests_total, jooya_request_latency_seconds, jooya_crawled_pages_total |
-| Response handling | jooya_skipped_non_html_total, jooya_skipped_large_bodies_total, XML discovered/processed counters |
-| Robots and domain policy | jooya_robots_skipped_total, fail-open/fail-closed counters, robots fetch errors, domain rate-limit hits and delay histograms |
-| Useful content and dedup | jooya_unique_useful_docs_total, jooya_useful_docs_per_day, jooya_processed_docs_total, exact/near/total duplicate counters and ratios |
-| Quality and language | jooya_content_quality_distribution_total, jooya_indexability_ratio, jooya_language_confidence, average content length |
-| Extraction health | Text/HTML ratio, sentence-drop rate, ML attempts and fallback counters |
-| Queue and startup | jooya_queue_pending, startup mode, schema readiness, degraded duration |
-| Backpressure and adaptive pacing | jooya_backpressure_level, jooya_target_concurrency, jooya_latency_p95_seconds |
+| چرخه عمر Worker | jooya_worker_processed_total، jooya_worker_failed_total، jooya_worker_active |
+| دریافت HTTP | jooya_requests_total، jooya_failed_requests_total، jooya_request_latency_seconds، jooya_crawled_pages_total |
+| مدیریت پاسخ | jooya_skipped_non_html_total، jooya_skipped_large_bodies_total، شمارنده‌های کشف و پردازش XML |
+| Robots و سیاست دامنه | jooya_robots_skipped_total، شمارنده‌های fail-open/fail-closed، خطاهای دریافت robots، برخوردهای محدودکننده نرخ دامنه و Histogram تأخیر |
+| محتوای مفید و حذف تکراری | jooya_unique_useful_docs_total، jooya_useful_docs_per_day، jooya_processed_docs_total، شمارنده‌ها و نسبت‌های تکراری دقیق/نزدیک/کل |
+| کیفیت و زبان | jooya_content_quality_distribution_total، jooya_indexability_ratio، jooya_language_confidence، میانگین طول محتوا |
+| سلامت استخراج | نسبت متن به HTML، نرخ حذف جمله، شمارنده تلاش‌های ML و بازگشت به روش جایگزین |
+| صف و راه‌اندازی | jooya_queue_pending، حالت راه‌اندازی، آمادگی Schema و مدت‌زمان حالت تنزل‌یافته |
+| پس‌فشار و کنترل سرعت تطبیقی | jooya_backpressure_level، jooya_target_concurrency، jooya_latency_p95_seconds |
 
-The indexer separately exposes jooya_opensearch_index_success_total, jooya_opensearch_index_retry_total, jooya_opensearch_index_failure_total, jooya_opensearch_indexer_queue_lag, and jooya_opensearch_indexer_batch_latency_seconds when run with its metrics server enabled.
+نمایه‌ساز نیز در صورت اجرا با سرور متریک فعال، متریک‌های jooya_opensearch_index_success_total، jooya_opensearch_index_retry_total، jooya_opensearch_index_failure_total، jooya_opensearch_indexer_queue_lag و jooya_opensearch_indexer_batch_latency_seconds را به‌صورت مستقل ارائه می‌کند.
 
-### Dashboards, alerts, and log collection
+### داشبوردها، هشدارها و گردآوری لاگ
 
-- A Grafana dashboard definition is checked in at [jooya_content_observability_dashboard.json](services/JooyaCrawler/crawler/monitoring/granfa/jooya_content_observability_dashboard.json). Its standard operational panels cover queue lag, throughput, and error rate, with additional content/extraction panels.
-- Prometheus configuration is in [monitoring/prometheus/prometheus.yml](monitoring/prometheus/prometheus.yml), with alert rules in [jooya-slo-alerts.yml](monitoring/prometheus/rules/jooya-slo-alerts.yml).
-- Loki configuration and Promtail collection settings are in monitoring/loki/ and monitoring/promtail/.
-- Structured logs carry task and correlation context; the data contract explicitly prohibits high-cardinality correlation IDs as metric labels.
+- تعریف داشبورد Grafana در فایل [jooya_content_observability_dashboard.json](services/JooyaCrawler/crawler/monitoring/granfa/jooya_content_observability_dashboard.json) در مخزن ثبت شده است. پنل‌های عملیاتی استاندارد آن تأخیر صف، توان عملیاتی و نرخ خطا را پوشش می‌دهند و پنل‌های دیگری نیز برای محتوا و استخراج دارد.
+- پیکربندی Prometheus در [monitoring/prometheus/prometheus.yml](monitoring/prometheus/prometheus.yml) و قواعد هشدار در [jooya-slo-alerts.yml](monitoring/prometheus/rules/jooya-slo-alerts.yml) قرار دارند.
+- پیکربندی Loki و تنظیمات گردآوری Promtail در مسیرهای monitoring/loki/ و monitoring/promtail/ قرار دارند.
+- لاگ‌های ساخت‌یافته، بافت وظیفه و هم‌بستگی را حمل می‌کنند؛ قرارداد داده استفاده از شناسه‌های هم‌بستگی با کاردینالیتی بالا را به‌عنوان Label متریک صریحاً ممنوع می‌کند.
 
-### Important scrape-coverage limitation
+### محدودیت مهم پوشش Scrape
 
-The checked-in Prometheus scrape configuration currently targets **only crawler:8000/metrics**. Some checked-in alert rules refer to Radar API and standalone indexer metrics, but those services are not configured as scrape targets in that Prometheus file. The indexer metrics exist when the indexer is run separately; their existence does not mean they are currently collected by the bundled Prometheus configuration.
+پیکربندی ثبت‌شده Prometheus در حال حاضر **فقط مقصد crawler:8000/metrics** را هدف می‌گیرد. برخی قواعد هشدار موجود به متریک‌های API مربوط به Radar و نمایه‌ساز مستقل اشاره می‌کنند، اما این سرویس‌ها در فایل Prometheus به‌عنوان مقصد Scrape پیکربندی نشده‌اند. متریک‌های نمایه‌ساز هنگام اجرای جداگانه آن وجود دارند؛ وجود آن‌ها به این معنا نیست که پیکربندی Prometheus همراه پروژه در حال حاضر آن‌ها را جمع‌آوری می‌کند.
 
-Similarly, the presence of a dashboard JSON or alert rule is not proof that the dashboard is provisioned in a running Grafana instance or that the alert is firing. Validate scrape targets, dashboard provisioning, and alert evaluation in the actual deployment.
+به همین ترتیب، وجود فایل JSON داشبورد یا تعریف قاعده هشدار، اثبات نمی‌کند که داشبورد در یک نمونه در حال اجرای Grafana بارگذاری شده یا هشدار واقعاً فعال می‌شود. مقصدهای Scrape، بارگذاری داشبورد و ارزیابی هشدارها باید در استقرار واقعی اعتبارسنجی شوند.
 
-## Indexing and Persian search components
+## اجزای نمایه‌سازی و جست‌وجوی فارسی
 
-Jooya contains several search-related building blocks. They are useful, but they are not currently a complete search product.
+Jooya چندین جزء مرتبط با جست‌وجو دارد. این اجزا مفیدند، اما در حال حاضر یک محصول جست‌وجوی کامل نیستند.
 
-### OpenSearch indexer
+### نمایه‌ساز OpenSearch
 
-services/opensearch_indexer.py is a standalone indexing process with an injectable QueueConsumer contract.
+services/opensearch_indexer.py یک فرایند مستقل نمایه‌سازی با قرارداد QueueConsumer قابل تزریق است.
 
-Implemented behavior:
+رفتارهای پیاده‌سازی‌شده:
 
-- Reads JSONL records from a file or stdin through the configured default adapter.
-- Extracts document payloads and derives deterministic document IDs.
-- Sends bulk upsert requests to OpenSearch.
-- Retries transient failures (including common timeout, conflict, rate-limit, and server-error statuses) with bounded exponential backoff.
-- Separates successful, retryable, and non-retryable bulk items.
-- Writes exhausted or non-retryable messages to a dead-letter JSONL path.
-- Exposes counters, queue-lag gauge, and batch-latency histogram.
+- خواندن رکوردهای JSONL از فایل یا stdin از طریق آداپتور پیش‌فرض پیکربندی‌شده.
+- استخراج Payload اسناد و تولید شناسه‌های قطعی برای اسناد.
+- ارسال درخواست‌های Upsert گروهی به OpenSearch.
+- تلاش مجدد برای خطاهای گذرا (از جمله وضعیت‌های رایج Timeout، تعارض، محدودیت نرخ و خطای سرور) با Backoff نمایی محدودشده.
+- تفکیک موارد موفق، قابل تلاش مجدد و غیرقابل تلاش مجدد در عملیات گروهی.
+- نوشتن پیام‌های غیرقابل تلاش مجدد یا پیام‌هایی که تلاش‌هایشان به پایان رسیده در مسیر JSONL مربوط به صف پیام‌های مرده.
+- ارائه شمارنده‌ها، Gauge تأخیر صف و Histogram تأخیر Batch.
 
-The queue contract is injectable, but the configured runtime adapter is JSONL/stdin. The crawler Redis Streams adapter described above is not automatically used by this indexer. The indexer is not included as a service in the checked-in Compose stack.
+قرارداد صف قابلیت تزریق دارد، اما آداپتور زمان اجرای پیکربندی‌شده JSONL/stdin است. آداپتور Redis Streams خزنده که در بالا توضیح داده شد، به‌صورت خودکار توسط این نمایه‌ساز استفاده نمی‌شود. نمایه‌ساز به‌عنوان یک سرویس در فایل Compose موجود در مخزن تعریف نشده است.
 
-### Persian OpenSearch mapping
+### نگاشت فارسی OpenSearch
 
-services/JooyaSearch/mapping/mapping.json defines a Persian-oriented index mapping, including:
+فایل services/JooyaSearch/mapping/mapping.json یک نگاشت شاخص با تمرکز بر زبان فارسی تعریف می‌کند که شامل موارد زیر است:
 
-- A custom Persian analyzer with character normalization, standard tokenization, lowercase, Persian stop-word handling, synonym filtering, and stemming.
-- An exact-oriented analyzer for phrase/exact matching.
-- An autocomplete analyzer based on edge n-grams.
-- A shingle analyzer for phrase-oriented suggestions.
-- Multi-fields for title/content-style retrieval and keyword-oriented fields.
-- Typed metadata fields for quality, language, duplicate/indexability, and timestamps.
+- یک تحلیل‌گر سفارشی فارسی با نرمال‌سازی نویسه‌ها، Tokenizer استاندارد، حروف کوچک، مدیریت Stop Wordهای فارسی، فیلتر مترادف و Stemming.
+- یک تحلیل‌گر متمرکز بر تطبیق دقیق و عبارت.
+- یک تحلیل‌گر تکمیل خودکار مبتنی بر Edge N-gram.
+- یک تحلیل‌گر Shingle برای پیشنهادهای مبتنی بر عبارت.
+- فیلدهای چندگانه برای بازیابی عنوان/محتوا و فیلدهای متمرکز بر Keyword.
+- فیلدهای فراداده نوع‌دار برای کیفیت، زبان، تکراری‌بودن/قابلیت نمایه‌سازی و Timestampها.
 
-The mapping is a checked-in configuration artifact; the repository does not demonstrate a live index deployment with real corpus, production analyzer validation, or relevance evaluation.
+این نگاشت یک مصنوع پیکربندی ثبت‌شده در مخزن است؛ مخزن وجود استقرار زنده شاخص با مجموعه‌داده واقعی، اعتبارسنجی تحلیل‌گر در محیط عملیاتی یا ارزیابی ارتباط نتایج را نشان نمی‌دهد.
 
-### Persian synonym builder
+### سازنده مترادف فارسی
 
-services/JooyaSearch/synonym_builder/ is a separate offline pipeline:
+مسیر services/JooyaSearch/synonym_builder/ یک خط لوله آفلاین و مستقل است:
 
-1. Load synonym groups from configured sources.
-2. Normalize Persian/Arabic orthography and token forms.
-3. Merge connected synonym groups using a path-compressed, rank-based Union-Find structure.
-4. Export merged groups as TXT, JSON, and CSV, and write source/timing statistics.
+1. بارگذاری گروه‌های مترادف از منابع پیکربندی‌شده.
+2. نرمال‌سازی رسم‌الخط فارسی/عربی و شکل Tokenها.
+3. ادغام گروه‌های مترادف مرتبط با استفاده از ساختار Union-Find مبتنی بر رتبه و فشرده‌سازی مسیر.
+4. خروجی‌گرفتن از گروه‌های ادغام‌شده در قالب‌های TXT، JSON و CSV و ثبت آمار منبع و زمان‌بندی.
 
-The available extractors include:
+استخراج‌کننده‌های موجود شامل موارد زیر هستند:
 
-- **FarsNet:** LMF/XML and TSV input, with part-of-speech mapping and definitions.
-- **CSV:** user-supplied CSV/JSON lexicon files.
-- **Wikipedia:** API-based title/redirect-related extraction.
-- **Technology:** built-in technical synonym groups plus external JSON additions.
+- **FarsNet:** ورودی LMF/XML و TSV، همراه با نگاشت نقش دستوری و تعریف‌ها.
+- **CSV:** فایل‌های واژگان CSV/JSON ارائه‌شده توسط کاربر.
+- **Wikipedia:** استخراج مبتنی بر API از عنوان‌ها و اطلاعات مرتبط با Redirect.
+- **فناوری:** گروه‌های مترادف فنی داخلی به‌همراه افزوده‌های JSON خارجی.
 
-Normalization handles Arabic-to-Persian character substitutions, diacritics, Arabic/Persian digits, tatweel, control/zero-width characters, whitespace, and ZWNJ variants. The merger uses normalized lookup keys and Union-Find to combine overlapping groups. The generated synonym files are artifacts for downstream use; this builder is not automatically invoked by the crawler or the OpenSearch indexer.
+نرمال‌سازی، جایگزینی نویسه‌های عربی با فارسی، اعراب، ارقام عربی/فارسی، کشیده، نویسه‌های کنترلی و نامرئی، فاصله‌ها و گونه‌های ZWNJ را مدیریت می‌کند. ادغام‌کننده از کلیدهای جست‌وجوی نرمال‌شده و Union-Find برای ترکیب گروه‌های هم‌پوشان استفاده می‌کند. فایل‌های مترادف تولیدشده، مصنوعات مورد استفاده در مراحل بعدی هستند؛ این سازنده به‌صورت خودکار توسط خزنده یا نمایه‌ساز OpenSearch اجرا نمی‌شود.
 
-### Search guide versus live retrieval
+### تفاوت راهنمای جست‌وجو با بازیابی زنده
 
-[docs/search_guide.md](docs/search_guide.md) contains OpenSearch query patterns and design guidance for BM25, exact/phrase matching, autocomplete, spelling suggestions, multi-field retrieval, analyzers, and function-score examples. These examples describe how a search layer could query the configured mapping. They are not evidence of a deployed Search API, query parser, production ranking formula, or measured search relevance.
+فایل [docs/search_guide.md](docs/search_guide.md) الگوهای Query در OpenSearch و راهنمای طراحی برای BM25، تطبیق دقیق/عبارتی، تکمیل خودکار، پیشنهاد املایی، بازیابی چندفیلدی، تحلیل‌گرها و نمونه‌های Function Score را در بر می‌گیرد. این مثال‌ها توضیح می‌دهند که یک لایه جست‌وجو چگونه می‌تواند نگاشت پیکربندی‌شده را Query کند. آن‌ها مدرکی برای وجود Search API مستقرشده، Query Parser، فرمول رتبه‌بندی عملیاتی یا ارتباط اندازه‌گیری‌شده نتایج نیستند.
 
-No end-user search API or complete crawler-to-indexer-to-query integration was verified in the current repository. Content quality scores are document hygiene signals; they do not replace query-document relevance scoring.
+در مخزن فعلی، هیچ API جست‌وجوی کاربر نهایی یا یکپارچه‌سازی کامل خزنده تا نمایه‌ساز و سپس Query تأیید نشده است. امتیازهای کیفیت محتوا، نشانه‌های بهداشت اسناد هستند و جایگزین امتیازدهی ارتباط Query با سند نمی‌شوند.
 
-## Website Analysis workflow
+## فرایند تحلیل وب‌سایت
 
-Radar also includes a bounded **Analysis Run** workflow. It is separate from the continuously scheduled JooyaCrawler pipeline.
+Radar همچنین یک فرایند محدود **Analysis Run** دارد. این فرایند از خط لوله JooyaCrawler که به‌صورت پیوسته زمان‌بندی می‌شود مستقل است.
 
-### Scope and safety boundaries
+### دامنه و مرزهای ایمنی
 
-- Accepts public HTTP(S) URLs.
-- Restricts analysis to the submitted site's host/port scope.
-- Checks DNS results and rejects private, local, reserved, and non-public destinations.
-- Re-checks same-site redirects.
-- Limits response bodies to 2 MiB.
-- Analyzes at most 10 pages per run.
-- Preserves partial run results when individual pages fail.
+- URLهای عمومی HTTP(S) را می‌پذیرد.
+- تحلیل را به محدوده Host/Port سایت ارسال‌شده محدود می‌کند.
+- نتایج DNS را بررسی می‌کند و مقصدهای خصوصی، محلی، رزروشده و غیرعمومی را رد می‌کند.
+- Redirectهای همان سایت را دوباره بررسی می‌کند.
+- اندازه بدنه پاسخ را به ۲ مگابایت محدود می‌کند.
+- در هر اجرا حداکثر ۱۰ صفحه را تحلیل می‌کند.
+- در صورت شکست صفحات منفرد، نتایج جزئی اجرا را حفظ می‌کند.
 
-DNS checks reduce SSRF exposure, but DNS rebinding cannot be completely eliminated without network-level resolver pinning and egress controls.
+بررسی DNS میزان مواجهه با SSRF را کاهش می‌دهد، اما بدون تثبیت Resolver در سطح شبکه و کنترل خروجی شبکه، نمی‌توان DNS Rebinding را به‌طور کامل حذف کرد.
 
-### Captured signals and scoring
+### نشانه‌های گردآوری‌شده و امتیازدهی
 
-The analysis workflow captures title, meta description, language, canonical/robots metadata, H1 count, visible word count, headings, links, and Persian/Arabic-script character counts.
+فرایند تحلیل، عنوان، توضیحات متا، زبان، فراداده canonical/robots، تعداد H1، تعداد واژه‌های قابل مشاهده، عنوان‌های بخش‌ها، پیوندها و تعداد نویسه‌های خط فارسی/عربی را گردآوری می‌کند.
 
-The deterministic scoring implementation defines:
+پیاده‌سازی امتیازدهی قطعی، موارد زیر را تعریف می‌کند:
 
-- SEO basics checks for title presence/length, meta-description presence, and exactly one H1.
-- Persian-script presence as a content signal.
-- Internal-link signals and inbound links among successfully analyzed pages.
-- Category scores based on passed observed checks.
-- Overall score weights of 60% SEO, 20% Persian-script signal, and 20% internal links, with unavailable categories renormalized over observed categories.
-- Findings with stable codes, severity, affected URL, evidence, and recommended action.
-- Page and rule coverage, with failed pages excluded from quality scoring rather than treated as zero-quality pages.
+- بررسی مبانی SEO شامل وجود و طول عنوان، وجود توضیحات متا و دقیقاً یک H1.
+- وجود خط نوشتاری فارسی به‌عنوان یک نشانه محتوا.
+- نشانه‌های پیوند داخلی و پیوندهای ورودی میان صفحات با تحلیل موفق.
+- امتیازهای دسته‌بندی بر اساس بررسی‌های مشاهده‌شده و موفق.
+- وزن‌های امتیاز کلی شامل ۶۰٪ SEO، ۲۰٪ نشانه خط فارسی و ۲۰٪ پیوندهای داخلی؛ دسته‌بندی‌های ناموجود بر اساس دسته‌بندی‌های مشاهده‌شده بازوزن‌دهی می‌شوند.
+- یافته‌هایی با کدهای پایدار، شدت، URL تحت تأثیر، شواهد و اقدام پیشنهادی.
+- پوشش صفحه و قواعد؛ صفحات ناموفق به‌جای آنکه صفحات با کیفیت صفر در نظر گرفته شوند، از امتیازدهی کیفیت کنار گذاشته می‌شوند.
 
-These are explainable exhibition/audit heuristics. They are not search-engine rankings, a complete SEO audit, or a general measure of website quality. The UI provides a browser print view that can be saved as PDF; the report is not generated as a server-side PDF document.
+این موارد، روش‌های ابتکاری توضیح‌پذیر برای نمایش و ممیزی هستند. آن‌ها رتبه‌بندی موتور جست‌وجو، ممیزی کامل SEO یا سنجه عمومی کیفیت وب‌سایت نیستند. رابط کاربری یک نمای چاپ مرورگر ارائه می‌کند که می‌توان آن را به‌صورت PDF ذخیره کرد؛ گزارش به‌عنوان سند PDF در سمت سرور تولید نمی‌شود.
 
-## Configuration reference
+## مرجع پیکربندی
 
-The crawler loads YAML defaults from crawler/config/config.yaml and environment overrides through its configuration loader. The table below highlights the primary operational and algorithmic controls.
+خزنده مقادیر پیش‌فرض YAML را از crawler/config/config.yaml بارگذاری می‌کند و از طریق بارگذار پیکربندی خود، مقادیر محیط را روی آن‌ها اعمال می‌کند. جدول زیر کنترل‌های اصلی عملیاتی و الگوریتمی را نشان می‌دهد.
 
-| Setting | Default | Effect |
+| تنظیم | پیش‌فرض | اثر |
 |---|---:|---|
-| MAX_DEPTH / max_depth | unset | Optional maximum crawl depth |
-| MAX_PAGES / max_pages | unset | Optional page cap |
-| WORKERS / crawler_workers | 5 | Initial worker count |
-| QUEUE_POOL_MIN_SIZE / queue_pool_min_size | 1 | PostgreSQL pool minimum |
-| QUEUE_POOL_MAX_SIZE / queue_pool_max_size | 10 | PostgreSQL pool maximum |
-| CRAWLER_STARTUP_MODE | strict | strict or degraded schema-readiness behavior |
-| USE_ML_BLOCK_RANKER / use_ml_block_ranker | false | Enable optional block-model inference |
-| ML_MODEL_PATH / ml_model_path | unset | External block-model artifact |
-| INFERENCE_BACKEND | auto | logistic_json, torch, onnx, or heuristic resolution |
-| DEVICE_PREFERENCE | auto | CPU/CUDA preference |
-| ENABLE_CUDA | true | Allow CUDA selection when supported |
-| ML_THRESHOLD / ml_threshold | 0.55 | Minimum block-model probability used in candidate selection |
-| ENSEMBLE_HEURISTIC_WEIGHT | 0.45 | Heuristic component weight |
-| ENSEMBLE_ML_WEIGHT | 0.55 | ML component weight |
-| USE_ML_SENTENCE_RANKER | false | Enable optional sentence noise model |
-| SENTENCE_ML_MODEL_PATH | unset | Sentence-model JSON artifact |
-| SENTENCE_ML_THRESHOLD | 0.70 | Sentence noise cutoff |
-| LANGUAGE_PURITY_MIN_CONFIDENCE | 0.35 | Language/script gate threshold |
-| LANGUAGE_POLICY_MODE | downgrade | downgrade or skip |
-| NEAR_DUP_THRESHOLD | 0.92 | SimHash similarity threshold |
-| LAG_SOFT_LIMIT | 200 | Soft backpressure lag threshold |
-| LAG_HARD_LIMIT | 1,000 | Hard backpressure lag threshold |
-| LAG_FAILSAFE_LIMIT | 3,000 | Fail-safe backpressure lag threshold |
-| BACKPRESSURE_SOFT_SLEEP_SECONDS | 0.5 | Soft pacing delay |
-| BACKPRESSURE_HARD_SLEEP_SECONDS | 2.0 | Hard pacing delay |
-| BACKPRESSURE_FAILSAFE_SLEEP_SECONDS | 5.0 | Fail-safe pacing delay |
-| DOMAIN_RATE_LIMIT_DEFAULT_DELAY_SECONDS | 1.0 | Minimum default per-domain delay |
-| DOMAIN_RATE_LIMIT_MAX_CONCURRENCY | 3 | Maximum in-flight requests per domain |
+| MAX_DEPTH / max_depth | تنظیم‌نشده | حداکثر عمق اختیاری خزش |
+| MAX_PAGES / max_pages | تنظیم‌نشده | سقف اختیاری تعداد صفحات |
+| WORKERS / crawler_workers | 5 | تعداد اولیه Workerها |
+| QUEUE_POOL_MIN_SIZE / queue_pool_min_size | 1 | حداقل اندازه Pool در PostgreSQL |
+| QUEUE_POOL_MAX_SIZE / queue_pool_max_size | 10 | حداکثر اندازه Pool در PostgreSQL |
+| CRAWLER_STARTUP_MODE | strict | رفتار سخت‌گیرانه یا تنزل‌یافته در بررسی آمادگی Schema |
+| USE_ML_BLOCK_RANKER / use_ml_block_ranker | false | فعال‌سازی استنتاج اختیاری مدل بلوک |
+| ML_MODEL_PATH / ml_model_path | تنظیم‌نشده | فایل مدل بلوک خارجی |
+| INFERENCE_BACKEND | auto | انتخاب خودکار logistic_json، torch، onnx یا روش ابتکاری |
+| DEVICE_PREFERENCE | auto | ترجیح CPU/CUDA |
+| ENABLE_CUDA | true | اجازه انتخاب CUDA در صورت پشتیبانی |
+| ML_THRESHOLD / ml_threshold | 0.55 | حداقل احتمال مدل بلوک برای استفاده در انتخاب کاندید |
+| ENSEMBLE_HEURISTIC_WEIGHT | 0.45 | وزن مؤلفه ابتکاری |
+| ENSEMBLE_ML_WEIGHT | 0.55 | وزن مؤلفه ML |
+| USE_ML_SENTENCE_RANKER | false | فعال‌سازی مدل اختیاری تشخیص نویز جمله |
+| SENTENCE_ML_MODEL_PATH | تنظیم‌نشده | فایل JSON مدل جمله |
+| SENTENCE_ML_THRESHOLD | 0.70 | آستانه تشخیص نویز جمله |
+| LANGUAGE_PURITY_MIN_CONFIDENCE | 0.35 | آستانه دروازه زبان/خط نوشتاری |
+| LANGUAGE_POLICY_MODE | downgrade | حالت downgrade یا skip |
+| NEAR_DUP_THRESHOLD | 0.92 | آستانه شباهت SimHash |
+| LAG_SOFT_LIMIT | 200 | آستانه نرم تأخیر برای پس‌فشار |
+| LAG_HARD_LIMIT | 1,000 | آستانه سخت تأخیر برای پس‌فشار |
+| LAG_FAILSAFE_LIMIT | 3,000 | آستانه ایمن در شرایط بحرانی برای پس‌فشار |
+| BACKPRESSURE_SOFT_SLEEP_SECONDS | 0.5 | تأخیر کنترل سرعت در حالت نرم |
+| BACKPRESSURE_HARD_SLEEP_SECONDS | 2.0 | تأخیر کنترل سرعت در حالت سخت |
+| BACKPRESSURE_FAILSAFE_SLEEP_SECONDS | 5.0 | تأخیر کنترل سرعت در حالت ایمن |
+| DOMAIN_RATE_LIMIT_DEFAULT_DELAY_SECONDS | 1.0 | حداقل تأخیر پیش‌فرض برای هر دامنه |
+| DOMAIN_RATE_LIMIT_MAX_CONCURRENCY | 3 | حداکثر درخواست‌های هم‌زمان در حال اجرا برای هر دامنه |
 
-Additional domain-circuit controls are read from the environment, including DOMAIN_CIRCUIT_WINDOW_SECONDS, DOMAIN_CIRCUIT_MIN_REQUESTS, DOMAIN_CIRCUIT_ERROR_RATIO, DOMAIN_CIRCUIT_PAUSE_SECONDS, DOMAIN_BACKOFF_SUCCESS_RESET_THRESHOLD, and latency throttle/recovery thresholds. Worker-pool scaling controls include MIN_WORKERS, MAX_WORKERS, SCALE_CHECK_INTERVAL_SECONDS, SCALE_COOLDOWN_SECONDS, LAG_SCALE_UP_THRESHOLD, LAG_SCALE_DOWN_THRESHOLD, LATENCY_SCALE_UP_THRESHOLD, and LATENCY_SCALE_DOWN_THRESHOLD.
+کنترل‌های تکمیلی مدار دامنه از محیط خوانده می‌شوند؛ از جمله DOMAIN_CIRCUIT_WINDOW_SECONDS، DOMAIN_CIRCUIT_MIN_REQUESTS، DOMAIN_CIRCUIT_ERROR_RATIO، DOMAIN_CIRCUIT_PAUSE_SECONDS، DOMAIN_BACKOFF_SUCCESS_RESET_THRESHOLD و آستانه‌های محدودسازی/بازیابی تأخیر. کنترل‌های مقیاس‌دهی مجموعه Workerها شامل MIN_WORKERS، MAX_WORKERS، SCALE_CHECK_INTERVAL_SECONDS، SCALE_COOLDOWN_SECONDS، LAG_SCALE_UP_THRESHOLD، LAG_SCALE_DOWN_THRESHOLD، LATENCY_SCALE_UP_THRESHOLD و LATENCY_SCALE_DOWN_THRESHOLD هستند.
 
-The indexer has its own environment configuration for OpenSearch URL/credentials/TLS verification, index name, batch size, polling and flush intervals, retry limits/backoff, metrics port, JSONL input path, and DLQ path. See IndexerConfig.from_env() in [services/opensearch_indexer.py](services/opensearch_indexer.py).
+نمایه‌ساز پیکربندی محیطی جداگانه‌ای برای URL/اعتبارنامه/تأیید TLS در OpenSearch، نام شاخص، اندازه Batch، بازه‌های Polling و Flush، محدودیت تلاش مجدد و Backoff، درگاه متریک‌ها، مسیر ورودی JSONL و مسیر DLQ دارد. به IndexerConfig.from_env() در [services/opensearch_indexer.py](services/opensearch_indexer.py) مراجعه کنید.
 
-## Storage model
+## مدل ذخیره‌سازی
 
-| Store | Responsibility |
+| مخزن | مسئولیت |
 |---|---|
-| **PostgreSQL** | Radar sources, canonical frontier and scheduling state, robots state, crawler execution metadata, page metadata/analytics, and versioned page decisions |
-| **MongoDB** | Raw HTML/content artifacts, parsed text and extraction metadata, and domain-level repeated-block fingerprint context |
-| **Redis** | Shared per-domain rate-limit state; also present in Compose for related service support |
-| **OpenSearch** | Search index infrastructure and mapping; indexer is a separate process and no live end-to-end query service is established |
+| **PostgreSQL** | منابع Radar، صف انتظار مرجع و وضعیت زمان‌بندی، وضعیت robots، فراداده اجرای خزنده، فراداده/تحلیل صفحه و تصمیم‌های نسخه‌بندی‌شده صفحه |
+| **MongoDB** | مصنوعات HTML/محتوای خام، متن تجزیه‌شده و فراداده استخراج و بافت اثرانگشت بلوک‌های تکراری در سطح دامنه |
+| **Redis** | وضعیت مشترک محدودسازی نرخ برای هر دامنه؛ همچنین برای پشتیبانی از سرویس‌های مرتبط در Compose وجود دارد |
+| **OpenSearch** | زیرساخت و نگاشت شاخص جست‌وجو؛ نمایه‌ساز فرایندی جداگانه است و سرویس زنده Query سرتاسری در اینجا تعریف نشده است |
 
-The exact schema and ownership boundaries evolve through Radar Alembic migrations and crawler storage models. The [data contract](data_contract.md) remains the reference for cross-service writes.
+Schema دقیق و مرزهای مالکیت از طریق Migrationهای Alembic در Radar و مدل‌های ذخیره‌سازی خزنده تکامل می‌یابند. [قرارداد داده](data_contract.md) همچنان مرجع نوشتن داده میان سرویس‌ها است.
 
-## Local infrastructure and production boundaries
+## زیرساخت محلی و مرزهای محیط عملیاتی
 
-The reference Compose file is core/docker-compose.yml. It includes PostgreSQL, MongoDB, Redis, Radar API, Radar UI, JooyaCrawler, Prometheus, Loki, Promtail, Grafana, OpenSearch, and OpenSearch Dashboards.
+فایل مرجع Compose در core/docker-compose.yml قرار دارد. این فایل شامل PostgreSQL، MongoDB، Redis، API مربوط به Radar، رابط کاربری Radar، JooyaCrawler، Prometheus، Loki، Promtail، Grafana، OpenSearch و OpenSearch Dashboards است.
 
-Treat it as a **development/reference stack**, not a production high-availability deployment:
+با این فایل به‌عنوان یک **مجموعه توسعه/مرجع** برخورد کنید، نه یک استقرار با دسترس‌پذیری بالای محیط عملیاتی:
 
-- Published service ports are bound to localhost.
-- OpenSearch is configured as a single node with its security plugin disabled.
-- Redis is a single instance.
-- The standalone OpenSearch Indexer is not included as a Compose service.
-- The crawler Redis Streams adapter is not the active PostgreSQL-frontier worker path.
-- Prometheus currently scrapes only the crawler target; API/indexer alert expressions require additional scrape-target configuration before they can be relied upon.
-- Loki uses a simple local configuration; it is not a replicated, authenticated production log cluster.
+- درگاه‌های منتشرشده سرویس‌ها به localhost متصل شده‌اند.
+- OpenSearch به‌صورت تک‌گره‌ای و با افزونه امنیتی غیرفعال پیکربندی شده است.
+- Redis یک نمونه منفرد است.
+- نمایه‌ساز مستقل OpenSearch به‌عنوان سرویس Compose تعریف نشده است.
+- آداپتور Redis Streams خزنده، مسیر فعال Workerها با صف انتظار PostgreSQL نیست.
+- Prometheus در حال حاضر فقط مقصد خزنده را Scrape می‌کند؛ عبارت‌های هشدار API/نمایه‌ساز پیش از اتکا به آن‌ها به پیکربندی مقصدهای Scrape بیشتری نیاز دارند.
+- Loki از پیکربندی ساده محلی استفاده می‌کند؛ این پیکربندی یک کلاستر لاگ عملیاتی تکثیرشده و احراز هویت‌شده نیست.
 
-### Production startup requirements
+### الزامات راه‌اندازی محیط عملیاتی
 
-The [production-readiness runbook](docs/ops/production-readiness-runbook.md) specifies, among other items:
+[راهنمای آمادگی محیط عملیاتی](docs/ops/production-readiness-runbook.md) از جمله موارد زیر را مشخص می‌کند:
 
-- A high-entropy JWT_SECRET_KEY of at least 32 characters.
-- RATE_LIMIT_BACKEND=redis and REDIS_URL for production Radar API rate limiting.
-- Injected Grafana credentials rather than default credentials.
-- CRAWLER_AUTO_INIT_SCHEMA=false in production, with Alembic migrations applied before workers start.
-- High-availability and backup/restore arrangements for PostgreSQL, MongoDB, OpenSearch, and Redis.
+- یک JWT_SECRET_KEY با آنتروپی بالا و حداقل ۳۲ نویسه.
+- تنظیم RATE_LIMIT_BACKEND=redis و REDIS_URL برای محدودسازی نرخ API مربوط به Radar در محیط عملیاتی.
+- تزریق اعتبارنامه‌های Grafana به‌جای استفاده از اعتبارنامه‌های پیش‌فرض.
+- تنظیم CRAWLER_AUTO_INIT_SCHEMA=false در محیط عملیاتی و اعمال Migrationهای Alembic پیش از راه‌اندازی Workerها.
+- پیش‌بینی سازوکارهای دسترس‌پذیری بالا و پشتیبان‌گیری/بازیابی برای PostgreSQL، MongoDB، OpenSearch و Redis.
 
-The runbook's availability, search-freshness, and crawler-durability figures are **targets**, not measured SLO performance.
+مقادیر دسترس‌پذیری، تازگی جست‌وجو و دوام خزنده در Runbook، **اهداف** هستند و عملکرد SLO اندازه‌گیری‌شده محسوب نمی‌شوند.
 
-## Verification and known limitations
+## راستی‌آزمایی و محدودیت‌های شناخته‌شده
 
-Repository reports provide useful historical snapshots, but they are not a substitute for running the current code and deployment:
+گزارش‌های مخزن، نماهای تاریخی مفیدی ارائه می‌کنند؛ اما جایگزین اجرای کد و استقرار فعلی نیستند:
 
-- The crawler has extensive unit coverage for parsing, quality decisions, worker behavior, rate limiting, Redis Streams adapter behavior, and error resilience.
-- A July 2026 system audit recorded 156 crawler tests passing at that point. A December 2026 Analysis Run scoring report recorded 22 focused tests passing and a historical full-suite result of 93 passed / 3 failed for that workstream snapshot.
-- Those reports are point-in-time evidence. No claim is made here that the complete current repository test suite or a live multi-service deployment was executed while preparing this README.
-- Optional ML model paths are implemented, but no trained block/sentence model artifacts or validated Persian evaluation corpus are included.
-- Content-quality thresholds have not been shown to be calibrated against a representative human-judged corpus.
-- Persian script heuristics do not constitute robust language identification.
-- Search query examples and OpenSearch mappings do not constitute a running search API or measured relevance system.
-- Indexer ingestion defaults to JSONL/stdin; a production broker adapter and verified crawler-to-indexer handoff remain integration work.
-- The Redis Streams task adapter exists but is not the active queue in the current worker entry point.
-- Prometheus scrape coverage does not yet include all services referenced by the checked-in alert rules.
-- Production HA, backup restoration, security hardening, and end-to-end SLO verification require deployment-level validation.
+- خزنده پوشش آزمون واحد گسترده‌ای برای تجزیه، تصمیم‌های کیفیت، رفتار Worker، محدودسازی نرخ، رفتار آداپتور Redis Streams و تاب‌آوری در برابر خطا دارد.
+- یک ممیزی سامانه در ژوئیه ۲۰۲۶، در آن مقطع موفقیت ۱۵۶ آزمون خزنده را ثبت کرده است. گزارش امتیازدهی Analysis Run در دسامبر ۲۰۲۶، موفقیت ۲۲ آزمون متمرکز و نتیجه تاریخی مجموعه کامل آزمون شامل ۹۳ موفق و ۳ ناموفق را برای تصویر همان مقطع از آن بخش ثبت کرده است.
+- این گزارش‌ها شواهد مربوط به یک مقطع زمانی هستند. در این مستند ادعا نمی‌شود که هنگام آماده‌سازی این README، مجموعه کامل آزمون‌های مخزن فعلی یا استقرار زنده چندسرویسی اجرا شده است.
+- مسیرهای اختیاری مدل ML پیاده‌سازی شده‌اند، اما فایل مدل آموزش‌دیده بلوک/جمله یا مجموعه ارزیابی فارسی اعتبارسنجی‌شده در مخزن وجود ندارد.
+- نشان داده نشده است که آستانه‌های کیفیت محتوا بر اساس یک مجموعه‌داده نماینده که توسط انسان ارزیابی شده باشد، کالیبره شده‌اند.
+- روش‌های ابتکاری خط فارسی، تشخیص زبان قدرتمند محسوب نمی‌شوند.
+- نمونه‌های Query جست‌وجو و نگاشت‌های OpenSearch به معنای وجود API جست‌وجوی در حال اجرا یا سامانه ارتباط‌سنجی اندازه‌گیری‌شده نیستند.
+- دریافت ورودی نمایه‌ساز به‌صورت پیش‌فرض JSONL/stdin است؛ آداپتور واسطه پیام محیط عملیاتی و تحویل تأییدشده از خزنده به نمایه‌ساز همچنان به کار یکپارچه‌سازی نیاز دارند.
+- آداپتور وظایف Redis Streams وجود دارد، اما صف فعال در نقطه ورود فعلی Worker نیست.
+- پوشش Scrape در Prometheus هنوز همه سرویس‌هایی را که قواعد هشدار ثبت‌شده به آن‌ها ارجاع می‌دهند، شامل نمی‌شود.
+- دسترس‌پذیری بالای محیط عملیاتی، بازیابی نسخه پشتیبان، سخت‌سازی امنیتی و راستی‌آزمایی سرتاسری SLO به اعتبارسنجی در سطح استقرار نیاز دارند.
 
-The most important distinction is between **document quality/indexability** and **search relevance**. Jooya has a substantive crawler-side pipeline for producing cleaner candidate documents. A high-quality search result experience additionally needs a connected indexing pipeline, query service, relevance ranking, authority/freshness signals, duplicate collapsing, judged evaluation queries, and feedback telemetry.
+مهم‌ترین تمایز، تفاوت میان **کیفیت/قابلیت نمایه‌سازی سند** و **ارتباط نتیجه با جست‌وجو** است. Jooya یک خط لوله قابل توجه در سمت خزنده برای تولید اسناد کاندید پاکیزه‌تر دارد. تجربه جست‌وجوی باکیفیت، علاوه بر آن به خط لوله نمایه‌سازی متصل، سرویس Query، رتبه‌بندی ارتباط، نشانه‌های اعتبار/تازگی، ادغام اسناد تکراری، Queryهای ارزیابی‌شده و تله‌متری بازخورد نیاز دارد.
 
-## Repository map
+## نقشه مخزن
 
-| Path | Contents |
+| مسیر | محتویات |
 |---|---|
-| services/jooya_radar/ | Radar API, domain services, repositories, scheduler workers, migrations, tests |
-| services/JooyaCrawler/crawler/ | Worker runtime, parsing, extraction, decision engine, queues, storage, replay, metrics |
-| services/jooya_radar_ui/ | React/TypeScript operator dashboard |
-| services/JooyaSearch/mapping/ | OpenSearch index mapping and Persian analyzers |
-| services/JooyaSearch/synonym_builder/ | Offline Persian synonym extraction and merging pipeline |
-| services/opensearch_indexer.py | Standalone bulk indexer |
-| monitoring/ | Prometheus, alert rules, Loki, and Promtail configuration |
-| core/docker-compose.yml | Local/reference multi-service stack |
-| contracts/ | Versioned API contract |
-| docs/ | Search guide and production-readiness runbook |
-| reports/ | Historical implementation, audit, testing, and readiness reports |
+| services/jooya_radar/ | API مربوط به Radar، سرویس‌های دامنه، Repositoryها، Workerهای زمان‌بند، Migrationها و آزمون‌ها |
+| services/JooyaCrawler/crawler/ | محیط اجرای Worker، تجزیه، استخراج، موتور تصمیم‌گیری، صف‌ها، ذخیره‌سازی، بازپخش و متریک‌ها |
+| services/jooya_radar_ui/ | داشبورد اپراتوری React/TypeScript |
+| services/JooyaSearch/mapping/ | نگاشت شاخص OpenSearch و تحلیل‌گرهای فارسی |
+| services/JooyaSearch/synonym_builder/ | خط لوله آفلاین استخراج و ادغام مترادف‌های فارسی |
+| services/opensearch_indexer.py | نمایه‌ساز گروهی مستقل |
+| monitoring/ | پیکربندی Prometheus، قواعد هشدار، Loki و Promtail |
+| core/docker-compose.yml | مجموعه محلی/مرجع چندسرویسی |
+| contracts/ | قرارداد نسخه‌بندی‌شده API |
+| docs/ | راهنمای جست‌وجو و Runbook آمادگی محیط عملیاتی |
+| reports/ | گزارش‌های تاریخی پیاده‌سازی، ممیزی، آزمون و آمادگی |
 
-## Further documentation
+## مستندات تکمیلی
 
-- [Radar ↔ Crawler data contract](data_contract.md)
-- [OpenSearch and Persian search guide](docs/search_guide.md)
-- [Production-readiness runbook](docs/ops/production-readiness-runbook.md)
-- [Crawler's own technical overview](services/JooyaCrawler/README.md)
-- [Grafana content observability dashboard definition](services/JooyaCrawler/crawler/monitoring/granfa/jooya_content_observability_dashboard.json)
-- [Crawler content-filter layers audit](reports/ContentFilterLayersReport-2026-07-13-11-43-35.md)
-- [Quality and search-system audit](reports/QualitySearchSystemAuditReport-2026-07-13-10-53-13.md)
-- [System intelligence maturity assessment](reports/SystemIntelligenceMaturityReport-2026-07-13-10-05-24.md)
+- [قرارداد داده Radar و Crawler](data_contract.md)
+- [راهنمای OpenSearch و جست‌وجوی فارسی](docs/search_guide.md)
+- [راهنمای آمادگی محیط عملیاتی](docs/ops/production-readiness-runbook.md)
+- [نمای کلی فنی خود خزنده](services/JooyaCrawler/README.md)
+- [تعریف داشبورد قابلیت مشاهده محتوای Grafana](services/JooyaCrawler/crawler/monitoring/granfa/jooya_content_observability_dashboard.json)
+- [ممیزی لایه‌های پالایش محتوای خزنده](reports/ContentFilterLayersReport-2026-07-13-11-43-35.md)
+- [ممیزی کیفیت و سامانه جست‌وجو](reports/QualitySearchSystemAuditReport-2026-07-13-10-53-13.md)
+- [ارزیابی بلوغ هوشمندی سامانه](reports/SystemIntelligenceMaturityReport-2026-07-13-10-05-24.md)
 
 ---
 
-Jooya separates crawl policy, crawl execution, content extraction, document-quality decisions, and search infrastructure so each layer can be inspected and evolved independently. Its strongest implemented intelligence today is the crawler-side combination of structural extraction, heuristic quality/spam/language gates, duplicate detection, and operational feedback—not a claim that a complete production search engine is already connected.
+Jooya سیاست خزش، اجرای خزش، استخراج محتوا، تصمیم‌گیری درباره کیفیت اسناد و زیرساخت جست‌وجو را از یکدیگر جدا می‌کند تا هر لایه مستقلاً قابل بررسی و توسعه باشد. مهم‌ترین هوشمندی پیاده‌سازی‌شده آن در حال حاضر، ترکیب استخراج ساختاری، دروازه‌های ابتکاری کیفیت/هرزنامه/زبان، تشخیص محتوای تکراری و بازخورد عملیاتی در سمت خزنده است؛ نه ادعای اتصال یک موتور جست‌وجوی کامل و عملیاتی.
